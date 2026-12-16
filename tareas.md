@@ -124,6 +124,11 @@
 - [x] No se exporta al JSON del juego
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
+## Publicación
+- [x] Inicializar repositorio Git y crear commit inicial
+- [x] Configurar remote `origin` → `https://github.com/franquinator/LevelCreator.git`
+- [x] Publicar rama `main` en GitHub
+
 ## Cambios recientes
 - [x] Convertir todos los `src/*.js` de módulos ES a scripts globales (`window.*`) para evitar CORS con `file://`.
 - [x] `index.html`: cargar PixiJS v8 UMD (`pixi.min.js`) + scripts en orden de dependencias (sin `type="module"`).
