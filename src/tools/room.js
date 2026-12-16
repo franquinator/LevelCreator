@@ -51,6 +51,7 @@ function initRoomTool(editor) {
     const room = {
       id: editor.nextRoomId(),
       name: `Habitación ${editor.rooms.length + 1}`,
+      type: 'normal',
       x: rect.x,
       y: rect.y,
       w: rect.w,

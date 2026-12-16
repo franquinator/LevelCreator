@@ -210,7 +210,8 @@ function initUI(editor) {
       for (const room of editor.rooms) {
         const item = document.createElement('div');
         item.className = 'room-item' + (room.id === this.selectedRoomId ? ' active' : '');
-        item.innerHTML = `<div><div>${escapeHtml(room.name)}</div><div class="meta">(${room.x},${room.y}) ${room.w}x${room.h}</div></div>`;
+        const typeTag = room.type ? ` · ${escapeHtml(room.type)}` : '';
+        item.innerHTML = `<div><div>${escapeHtml(room.name)}</div><div class="meta">(${room.x},${room.y}) ${room.w}x${room.h}${typeTag}</div></div>`;
         const del = document.createElement('button');
         del.className = 'layer-del';
         del.textContent = '✕';
@@ -239,6 +240,14 @@ function initUI(editor) {
       const minSize = room.noTiles ? 1 : 3;
       wrap.innerHTML = `
         <label>Nombre <input type="text" id="room-name" value="${escapeAttr(room.name)}" /></label>
+        <label>Tipo <input type="text" id="room-type" list="room-type-options" value="${escapeAttr(room.type ?? '')}" placeholder="ej. sala, pasillo, cocina" /></label>
+        <datalist id="room-type-options">
+          <option value="normal"></option>
+          <option value="sala"></option>
+          <option value="pasillo"></option>
+          <option value="cocina"></option>
+          <option value="dormitorio"></option>
+        </datalist>
         <div class="row">
           <label>X <input type="number" id="room-x" value="${room.x}" min="0" /></label>
           <label>Y <input type="number" id="room-y" value="${room.y}" min="0" /></label>
@@ -265,6 +274,7 @@ function initUI(editor) {
       const room = editor.getRoom(id);
       if (!room) return;
       const name = document.getElementById('room-name').value.trim() || room.name;
+      const type = (document.getElementById('room-type')?.value ?? '').trim();
       const nx = parseInt(document.getElementById('room-x').value, 10);
       const ny = parseInt(document.getElementById('room-y').value, 10);
       const nw = parseInt(document.getElementById('room-w').value, 10);
@@ -281,7 +291,7 @@ function initUI(editor) {
       let effFloor = isNaN(nf) ? (room.floorTile ?? -1) : nf;
       if (!noTiles && effFloor < 0) effFloor = Math.max(0, editor.roomFloorTile ?? 0);
       const old = { ...room };
-      const updated = { ...room, name, x: isNaN(nx)?room.x:nx, y: isNaN(ny)?room.y:ny, w: isNaN(nw)?room.w:nw, h: isNaN(nh)?room.h:nh, floorTile: effFloor, noTiles };
+      const updated = { ...room, name, type, x: isNaN(nx)?room.x:nx, y: isNaN(ny)?room.y:ny, w: isNaN(nw)?room.w:nw, h: isNaN(nh)?room.h:nh, floorTile: effFloor, noTiles };
       if (effFloor >= 0) editor.roomFloorTile = effFloor;
 
       // Rebuild: clear old, place new. En modo solo metadata no se toca ningún tile.

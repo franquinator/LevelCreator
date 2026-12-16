@@ -124,6 +124,12 @@
 - [x] No se exporta al JSON del juego
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
+## Campo Tipo
+- [x] Campo "Tipo" por habitación, con valores sugeridos (normal, sala, pasillo, cocina, dormitorio)
+- [x] Se muestra en la lista de habitaciones y se exporta en `rooms[].type`
+- [x] Compatible con JSON anterior: si falta, se muestra vacío; undo/redo lo restaura
+- [x] Verificado con Chrome headless: creación, edición, export y undo
+
 ## Habitaciones sin tiles
 - [x] Nueva herramienta "Habitación vacía" (M): crea la región solo como metadata, sin pintar suelo ni paredes
 - [x] Flag `noTiles` por habitación, persistido en JSON y autosave
