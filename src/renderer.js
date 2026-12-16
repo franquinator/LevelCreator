@@ -196,8 +196,9 @@ async function createRenderer(editor) {
       const y = room.y * ts;
       const w = room.w * ts;
       const h = room.h * ts;
-      roomsGfx.rect(x, y, w, h).fill({ color: 0x4da3ff, alpha: 0.08 });
-      roomsGfx.rect(x, y, w, h).stroke({ color: 0x4da3ff, alpha: 0.9, width: 2 });
+      const color = room.noTiles ? 0xffc857 : 0x4da3ff;
+      roomsGfx.rect(x, y, w, h).fill({ color, alpha: 0.08 });
+      roomsGfx.rect(x, y, w, h).stroke({ color, alpha: 0.9, width: 2 });
 
       const label = new pixi.Text({
         text: room.name || room.id,

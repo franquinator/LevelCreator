@@ -124,6 +124,14 @@
 - [x] No se exporta al JSON del juego
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
+## Habitaciones sin tiles
+- [x] Nueva herramienta "Habitación vacía" (M): crea la región solo como metadata, sin pintar suelo ni paredes
+- [x] Flag `noTiles` por habitación, persistido en JSON y autosave
+- [x] Overlay amarillo para distinguir habitaciones de solo metadata
+- [x] Checkbox "Solo metadata" en propiedades para convertir habitaciones en ambos sentidos sin borrar tiles existentes
+- [x] Mínimo 1x1 para habitaciones de solo metadata (3x3 para las que pintan tiles)
+- [x] Verificado con Chrome headless: crea sin tiles, undo/redo, conversión a habitación con tiles
+
 ## Borrado de habitaciones
 - [x] Diálogo con 3 opciones al eliminar: borrar todo (habitación + tiles), borrar solo la habitación (conservar tiles) o cancelar
 - [x] Ambas opciones son deshacibles/rehacibles con Ctrl+Z / Ctrl+Y

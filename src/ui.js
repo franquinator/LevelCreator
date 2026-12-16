@@ -233,9 +233,10 @@ function initUI(editor) {
       if (!wrap) return;
       const room = editor.getRoom(this.selectedRoomId);
       if (!room) {
-        wrap.innerHTML = '<div class="hint">Dibuja un rectángulo con la herramienta Habitación para crear una. Selecciona una habitación para editarla.</div>';
+        wrap.innerHTML = '<div class="hint">Dibuja un rectángulo con la herramienta Habitación o Habitación vacía para crear una. Selecciona una habitación para editarla.</div>';
         return;
       }
+      const minSize = room.noTiles ? 1 : 3;
       wrap.innerHTML = `
         <label>Nombre <input type="text" id="room-name" value="${escapeAttr(room.name)}" /></label>
         <div class="row">
@@ -243,15 +244,18 @@ function initUI(editor) {
           <label>Y <input type="number" id="room-y" value="${room.y}" min="0" /></label>
         </div>
         <div class="row">
-          <label>Ancho <input type="number" id="room-w" value="${room.w}" min="3" /></label>
-          <label>Alto <input type="number" id="room-h" value="${room.h}" min="3" /></label>
+          <label>Ancho <input type="number" id="room-w" value="${room.w}" min="${minSize}" /></label>
+          <label>Alto <input type="number" id="room-h" value="${room.h}" min="${minSize}" /></label>
         </div>
-        <label>Tile suelo <input type="number" id="room-floor" value="${room.floorTile ?? 0}" min="-1" /></label>
+        <label>Tile suelo <input type="number" id="room-floor" value="${room.floorTile ?? -1}" min="-1" /></label>
+        <div class="field">
+          <label class="inline-check"><input type="checkbox" id="room-no-tiles" ${room.noTiles ? 'checked' : ''} /> Solo metadata (no pintar/alterar tiles)</label>
+        </div>
         <div class="row">
           <button class="btn small" id="room-apply">Aplicar cambios</button>
           <button class="btn small danger" id="room-delete">Eliminar</button>
         </div>
-        <div class="hint small">Al aplicar, se regeneran suelo y paredes. El suelo va solo en el interior; los bordes son paredes (mín. 3x3).</div>
+        <div class="hint small">Si no está marcado "Solo metadata", al aplicar se regeneran suelo y paredes (mín. 3x3). Las habitaciones de solo metadata se dibujan en amarillo.</div>
       `;
       wrap.querySelector('#room-apply').addEventListener('click', () => this.applyRoomEdits(room.id));
       wrap.querySelector('#room-delete').addEventListener('click', () => this.deleteRoom(room.id));
@@ -266,21 +270,24 @@ function initUI(editor) {
       const nw = parseInt(document.getElementById('room-w').value, 10);
       const nh = parseInt(document.getElementById('room-h').value, 10);
       const nf = parseInt(document.getElementById('room-floor').value, 10);
-      if ((nw && nw < 3) || (nh && nh < 3)) {
-        alert('La habitación debe ser de al menos 3x3 tiles.');
+      const noTilesEl = document.getElementById('room-no-tiles');
+      const noTiles = noTilesEl ? !!noTilesEl.checked : !!room.noTiles;
+      const minSize = noTiles ? 1 : 3;
+      if ((nw && nw < minSize) || (nh && nh < minSize)) {
+        alert(`La habitación debe ser de al menos ${minSize}x${minSize} tiles.`);
         return;
       }
 
-      let effFloor = isNaN(nf) ? room.floorTile : nf;
-      if (effFloor < 0) effFloor = Math.max(0, editor.roomFloorTile ?? 0);
+      let effFloor = isNaN(nf) ? (room.floorTile ?? -1) : nf;
+      if (!noTiles && effFloor < 0) effFloor = Math.max(0, editor.roomFloorTile ?? 0);
       const old = { ...room };
-      const updated = { ...room, name, x: isNaN(nx)?room.x:nx, y: isNaN(ny)?room.y:ny, w: isNaN(nw)?room.w:nw, h: isNaN(nh)?room.h:nh, floorTile: effFloor };
-      editor.roomFloorTile = effFloor;
+      const updated = { ...room, name, x: isNaN(nx)?room.x:nx, y: isNaN(ny)?room.y:ny, w: isNaN(nw)?room.w:nw, h: isNaN(nh)?room.h:nh, floorTile: effFloor, noTiles };
+      if (effFloor >= 0) editor.roomFloorTile = effFloor;
 
-      // Rebuild: clear old, place new
+      // Rebuild: clear old, place new. En modo solo metadata no se toca ningún tile.
       const { buildRoomPlacement, buildRoomClear } = window.__autotileHelpers;
-      const clearCells = buildRoomClear(editor, old);
-      const placeCells = buildRoomPlacement(editor, updated);
+      const clearCells = (noTiles || old.noTiles) ? [] : buildRoomClear(editor, old);
+      const placeCells = noTiles ? [] : buildRoomPlacement(editor, updated);
       // merge into single change set (apply clears then placements)
       const changes = new Map();
       const applyCell = (c) => {
@@ -308,7 +315,9 @@ function initUI(editor) {
       editor.markDirty();
       editor.refreshAll();
       this.selectRoom(id);
-      editor.setStatus(`Habitación actualizada: ${room.name}`);
+      editor.setStatus(noTiles
+        ? `Habitación actualizada (solo metadata): ${room.name}`
+        : `Habitación actualizada: ${room.name}`);
     },
 
     deleteRoom(id, mode = null) {
@@ -700,7 +709,7 @@ function bindKeyboard(editor, ui) {
       return;
     }
 
-    const keyMap = { b: 'brush', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', h: 'room' };
+    const keyMap = { b: 'brush', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', h: 'room', m: 'room-empty' };
     const tool = keyMap[e.key.toLowerCase()];
     if (tool) { editor.setTool(tool); return; }
   });

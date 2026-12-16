@@ -30,7 +30,11 @@ function initRoomTool(editor) {
     return { x, y, w, h };
   }
 
-  function createRoomFromRect(rect) {
+  function isRoomTool() {
+    return editor.currentTool === 'room' || editor.currentTool === 'room-empty';
+  }
+
+  function createRoomFromRect(rect, noTiles = false) {
     rect = clampRect(rect);
     if (rect.w < 3 || rect.h < 3) {
       editor.setStatus('La habitación debe ser de al menos 3x3 tiles (bordes = paredes, interior = suelo).');
@@ -42,6 +46,7 @@ function initRoomTool(editor) {
     let floorTile = (typeof editor.roomFloorTile === 'number') ? editor.roomFloorTile : -1;
     if (floorTile < 0 && editor.selectedTile >= 0) floorTile = editor.selectedTile;
     if (floorTile < 0) floorTile = 0;
+    if (noTiles) floorTile = -1;
 
     const room = {
       id: editor.nextRoomId(),
@@ -52,9 +57,10 @@ function initRoomTool(editor) {
       h: rect.h,
       floorTile,
       wallPreset: 'default',
+      noTiles,
     };
 
-    const placement = buildRoomPlacement(editor, room);
+    const placement = noTiles ? [] : buildRoomPlacement(editor, room);
     // Dedupe by layer+index (last write wins) to avoid conflicts
     const desired = new Map();
     for (const c of placement) {
@@ -88,13 +94,15 @@ function initRoomTool(editor) {
     editor.history.push({ type: 'room', do: doApply, undo: undoApply });
     editor.markDirty();
     editor.refreshAll();
-    const floorDesc = room.floorTile >= 0 ? ` (suelo tile ${room.floorTile})` : ' (sin suelo: selecciona un tile)';
+    const floorDesc = noTiles
+      ? ' (solo metadata: no se pintaron tiles)'
+      : (room.floorTile >= 0 ? ` (suelo tile ${room.floorTile})` : ' (sin suelo: selecciona un tile)');
     editor.setStatus(`Habitación creada: ${room.name} (${room.w}x${room.h})${floorDesc}`);
     if (editor.ui) editor.ui.selectRoom(room.id);
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (editor.currentTool !== 'room') return;
+    if (!isRoomTool()) return;
     if (renderer.isPanning || renderer.spaceDown) return;
     if (e.button !== 0) return;
     start = getTileFromEvent(e);
@@ -103,21 +111,23 @@ function initRoomTool(editor) {
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!dragging || editor.currentTool !== 'room' || !start) return;
+    if (!dragging || !isRoomTool() || !start) return;
     const cur = getTileFromEvent(e);
     const r = normalizeRect(start, cur);
-    renderer.drawRectPreview(r.x, r.y, r.x + r.w - 1, r.y + r.h - 1, 0x6fd38a, 0.12);
+    const color = editor.currentTool === 'room-empty' ? 0xffc857 : 0x6fd38a;
+    renderer.drawRectPreview(r.x, r.y, r.x + r.w - 1, r.y + r.h - 1, color, 0.12);
   });
 
   window.addEventListener('pointerup', (e) => {
-    if (!dragging || editor.currentTool !== 'room' || !start) return;
+    if (!dragging || !isRoomTool() || !start) return;
     dragging = false;
     const end = getTileFromEvent(e);
     const r = normalizeRect(start, end);
+    const noTiles = editor.currentTool === 'room-empty';
     start = null;
     renderer.clearOverlay();
     if (editor.inBounds(r.x, r.y)) {
-      createRoomFromRect(r);
+      createRoomFromRect(r, noTiles);
     }
   });
 }

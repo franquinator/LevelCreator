@@ -136,7 +136,7 @@ function initBrushTool(editor) {
     }
 
     // default hover
-    if (editor.currentTool !== 'room') {
+    if (editor.currentTool !== 'room' && editor.currentTool !== 'room-empty') {
       renderer.drawHover(tile.x, tile.y);
     }
   });
