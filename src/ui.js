@@ -8,6 +8,34 @@ const uiState = { showTileIds: false };
 let _tilesetSampleCtx = null;
 let _tilesetSampleKey = '';
 
+// Diálogo con 3 opciones: borrar todo, borrar solo la habitación o cancelar.
+function askRoomDelete(room) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('room-delete-modal');
+    if (!modal) {
+      resolve(confirm(`¿Eliminar habitación "${room.name}"? (también se limpiarán sus tiles)`) ? 'all' : null);
+      return;
+    }
+    const desc = document.getElementById('room-delete-desc');
+    if (desc) desc.textContent = `¿Qué querés hacer con "${room.name}"?`;
+    const onKey = (e) => { if (e.key === 'Escape') finish(null); };
+    const finish = (choice) => {
+      modal.hidden = true;
+      document.removeEventListener('keydown', onKey);
+      resolve(choice);
+    };
+    const bind = (id, choice) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.onclick = () => finish(choice);
+    };
+    bind('room-delete-all', 'all');
+    bind('room-delete-only', 'only');
+    bind('room-delete-cancel', null);
+    modal.hidden = false;
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 function isTileOpaque(editor, id) {
   const img = editor.tileset.image;
   if (!img || id < 0) return false;
@@ -283,36 +311,46 @@ function initUI(editor) {
       editor.setStatus(`Habitación actualizada: ${room.name}`);
     },
 
-    deleteRoom(id) {
+    deleteRoom(id, mode = null) {
       const room = editor.getRoom(id);
       if (!room) return;
-      if (!confirm(`¿Eliminar habitación "${room.name}"? (también se limpiarán sus tiles)`)) return;
-      const { buildRoomClear } = window.__autotileHelpers;
-      const clearCells = buildRoomClear(editor, room);
-      const changes = [];
-      for (const c of clearCells) {
-        const layer = editor.getLayerByName(c.layer);
-        if (!layer || !editor.inBounds(c.x, c.y)) continue;
-        const i = editor.idx(c.x, c.y);
-        const before = layer.data[i];
-        const after = c.value;
-        if (before === after) continue;
-        changes.push({ layer: c.layer, index: i, before, after });
-      }
-      const idx = editor.rooms.findIndex(r => r.id === id);
-      const doApply = () => {
-        for (const ch of changes) { const l = editor.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; }
-        const i2 = editor.rooms.findIndex(r => r.id === id); if (i2 >= 0) editor.rooms.splice(i2, 1);
+
+      const run = (deleteTiles) => {
+        const changes = [];
+        if (deleteTiles) {
+          const { buildRoomClear } = window.__autotileHelpers;
+          const clearCells = buildRoomClear(editor, room);
+          for (const c of clearCells) {
+            const layer = editor.getLayerByName(c.layer);
+            if (!layer || !editor.inBounds(c.x, c.y)) continue;
+            const i = editor.idx(c.x, c.y);
+            const before = layer.data[i];
+            const after = c.value;
+            if (before === after) continue;
+            changes.push({ layer: c.layer, index: i, before, after });
+          }
+        }
+        const idx = editor.rooms.findIndex(r => r.id === id);
+        const doApply = () => {
+          for (const ch of changes) { const l = editor.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; }
+          const i2 = editor.rooms.findIndex(r => r.id === id); if (i2 >= 0) editor.rooms.splice(i2, 1);
+        };
+        const undoApply = () => {
+          for (const ch of changes) { const l = editor.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; }
+          if (!editor.rooms.find(r => r.id === id)) editor.rooms.splice(Math.min(idx, editor.rooms.length), 0, room);
+        };
+        doApply();
+        editor.history.push({ type: deleteTiles ? 'room-delete' : 'room-delete-only', do: doApply, undo: undoApply });
+        if (this.selectedRoomId === id) this.selectedRoomId = null;
+        editor.markDirty();
+        editor.refreshAll();
+        editor.setStatus(deleteTiles
+          ? `Eliminada la habitación "${room.name}" y sus tiles.`
+          : `Eliminada la habitación "${room.name}" (tiles conservados).`);
       };
-      const undoApply = () => {
-        for (const ch of changes) { const l = editor.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; }
-        if (!editor.rooms.find(r => r.id === id)) editor.rooms.splice(Math.min(idx, editor.rooms.length), 0, room);
-      };
-      doApply();
-      editor.history.push({ type: 'room-delete', do: doApply, undo: undoApply });
-      if (this.selectedRoomId === id) this.selectedRoomId = null;
-      editor.markDirty();
-      editor.refreshAll();
+
+      if (mode === 'all' || mode === 'only') { run(mode === 'all'); return; }
+      askRoomDelete(room).then((choice) => { if (choice) run(choice === 'all'); });
     },
 
     refreshAutotileRoles() {

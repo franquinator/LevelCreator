@@ -124,6 +124,11 @@
 - [x] No se exporta al JSON del juego
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
+## Borrado de habitaciones
+- [x] Diálogo con 3 opciones al eliminar: borrar todo (habitación + tiles), borrar solo la habitación (conservar tiles) o cancelar
+- [x] Ambas opciones son deshacibles/rehacibles con Ctrl+Z / Ctrl+Y
+- [x] Verificado con Chrome headless: borrar solo conserva tiles, borrar todo limpia la grilla, undo restaura en ambos casos
+
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
 - [x] Configurar remote `origin` → `https://github.com/franquinator/LevelCreator.git`

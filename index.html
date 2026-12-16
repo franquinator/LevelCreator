@@ -182,6 +182,18 @@
     </footer>
   </div>
 
+  <div id="room-delete-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="room-delete-title">
+      <h3 id="room-delete-title">Eliminar habitación</h3>
+      <p id="room-delete-desc">¿Qué querés hacer con la habitación?</p>
+      <div class="modal-actions">
+        <button class="btn danger" id="room-delete-all">Borrar todo (habitación + tiles)</button>
+        <button class="btn" id="room-delete-only">Borrar solo la habitación (conservar tiles)</button>
+        <button class="btn" id="room-delete-cancel">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PixiJS v8 (UMD/global) -->
   <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
 
