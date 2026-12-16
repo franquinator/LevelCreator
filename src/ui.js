@@ -457,8 +457,33 @@ function bindToolbar(editor, ui) {
     const h = parseInt(document.getElementById('map-height').value, 10) || 30;
     editor.autotile = createDefaultAutotileConfig();
     editor.initMap(w, h, false);
+    editor.linkedFileHandle = null;
+    editor.linkedFileName = null;
     editor.renderer.centerView();
-    editor.setStatus('Nuevo mapa creado.');
+    editor.markDirty();
+    editor.setStatus('Nuevo mapa creado (sin archivo vinculado).');
+  });
+
+  document.getElementById('btn-open-json').addEventListener('click', async () => {
+    try {
+      if (supportsFileSystemAccess()) {
+        const ok = await openLinkedJSON(editor);
+        if (ok) editor.renderer.centerView();
+        return;
+      }
+      // Fallback: input file (sin handle escribible)
+      document.getElementById('input-load-json').click();
+    } catch (err) {
+      alert('Error al abrir JSON: ' + err.message);
+    }
+  });
+
+  document.getElementById('btn-save-json').addEventListener('click', async () => {
+    try { await saveJSON(editor); } catch (err) { alert('Error al guardar JSON: ' + err.message); }
+  });
+
+  document.getElementById('btn-save-json-as').addEventListener('click', async () => {
+    try { await saveJSONAs(editor); } catch (err) { alert('Error al guardar JSON: ' + err.message); }
   });
 
   document.getElementById('btn-export').addEventListener('click', () => exportJSON(editor));
@@ -715,6 +740,11 @@ function bindKeyboard(editor, ui) {
     if ((e.ctrlKey && e.key.toLowerCase() === 'y') || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'z')) {
       e.preventDefault();
       if (editor.history.redo()) { editor.markDirty(); editor.refreshAll(); editor.setStatus('Rehacer.'); }
+      return;
+    }
+    if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      saveJSON(editor).catch(err => alert('Error al guardar JSON: ' + err.message));
       return;
     }
 

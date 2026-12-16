@@ -95,18 +95,93 @@ function buildCollision(editor) {
   return out;
 }
 
-function exportJSON(editor) {
+function downloadJSON(editor, filename = null) {
+  const name = filename || editor.linkedFileName || 'mapa.json';
   const data = buildExportData(editor);
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'mapa.json';
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(a.href);
   editor.markSaved();
-  editor.setStatus('JSON exportado (mapa.json).');
+  editor.setStatus(`JSON exportado (${name}).`);
+}
+
+function exportJSON(editor) {
+  downloadJSON(editor, editor.linkedFileName || 'mapa.json');
+}
+
+function supportsFileSystemAccess() {
+  return typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
+}
+
+async function writeJSONToHandle(editor, handle) {
+  const data = buildExportData(editor);
+  const writable = await handle.createWritable();
+  await writable.write(JSON.stringify(data, null, 2));
+  await writable.close();
+  editor.linkedFileHandle = handle;
+  editor.linkedFileName = handle.name || editor.linkedFileName || 'mapa.json';
+  editor.markSaved();
+  editor.setStatus(`Guardado en ${editor.linkedFileName}.`);
+}
+
+async function saveJSON(editor) {
+  if (editor.linkedFileHandle) {
+    try {
+      await writeJSONToHandle(editor, editor.linkedFileHandle);
+      return true;
+    } catch (err) {
+      // Si el handle ya no es válido (sesión/permisos), caer a Guardar como / descarga.
+      console.warn('No se pudo guardar en el archivo vinculado:', err);
+      editor.linkedFileHandle = null;
+    }
+  }
+  return saveJSONAs(editor);
+}
+
+async function saveJSONAs(editor) {
+  if (supportsFileSystemAccess()) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: editor.linkedFileName || 'mapa.json',
+        types: [{ description: 'JSON de mapa', accept: { 'application/json': ['.json'] } }],
+      });
+      await writeJSONToHandle(editor, handle);
+      return true;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+      console.warn('Save picker falló, usando descarga:', err);
+      // fallback a descarga
+    }
+  }
+  downloadJSON(editor, editor.linkedFileName || 'mapa.json');
+  return true;
+}
+
+async function openLinkedJSON(editor) {
+  if (!supportsFileSystemAccess()) return false;
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      multiple: false,
+      types: [{ description: 'JSON de mapa', accept: { 'application/json': ['.json'] } }],
+    });
+    const file = await handle.getFile();
+    const text = await file.text();
+    const data = JSON.parse(text);
+    applyImportedData(editor, data, { markDirty: false, status: null });
+    editor.linkedFileHandle = handle;
+    editor.linkedFileName = handle.name || file.name || 'mapa.json';
+    editor.markSaved();
+    editor.setStatus(`Vinculado a ${editor.linkedFileName}.`);
+    return true;
+  } catch (err) {
+    if (err && err.name === 'AbortError') return false;
+    throw err;
+  }
 }
 
 function importJSON(editor, file) {
@@ -116,7 +191,12 @@ function importJSON(editor, file) {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result));
-        applyImportedData(editor, data);
+        applyImportedData(editor, data, { markDirty: false, status: null });
+        // Carga por input: conocemos el nombre pero no tenemos handle escribible.
+        editor.linkedFileHandle = null;
+        editor.linkedFileName = file?.name || editor.linkedFileName || 'mapa.json';
+        editor.markSaved();
+        editor.setStatus(`Mapa cargado (${editor.linkedFileName}). Usa "Guardar como" para vincularlo.`);
         resolve(data);
       } catch (err) {
         reject(err);
@@ -126,7 +206,7 @@ function importJSON(editor, file) {
   });
 }
 
-function applyImportedData(editor, data) {
+function applyImportedData(editor, data, opts = {}) {
   if (!data || typeof data !== 'object') throw new Error('JSON inválido.');
   const w = parseInt(data.mapWidth, 10);
   const h = parseInt(data.mapHeight, 10);
@@ -189,9 +269,10 @@ function applyImportedData(editor, data) {
 
   editor.history.clear();
   editor.activeLayerIndex = 0;
-  editor.markDirty();
+  if (opts.markDirty !== false) editor.markDirty();
   editor.refreshAll();
-  editor.setStatus('Mapa importado desde JSON.');
+  if (opts.status) editor.setStatus(opts.status);
+  else if (opts.status !== null) editor.setStatus('Mapa importado desde JSON.');
 }
 
 function saveAutosave(editor) {
@@ -236,7 +317,7 @@ function loadAutosave(editor) {
       if (!data || !data.mapWidth || !data.mapHeight || !Array.isArray(data.layers)) { resolve(false); return; }
 
       editor._suppressAutosave = true;
-      applyImportedData(editor, data);
+      applyImportedData(editor, data, { markDirty: false, status: null });
       restoreUIState(data.uiState);
       if (data.uiState) {
         if (typeof data.uiState.selectedTile === 'number') editor.selectedTile = data.uiState.selectedTile;
@@ -257,10 +338,12 @@ function loadAutosave(editor) {
 
       const finish = (ok) => {
         editor._suppressAutosave = false;
-        const sr = document.getElementById('status-right');
-        if (sr) sr.textContent = ok ? 'Restaurado (auto-guardado)' : 'Restaurado (sin textura)';
         editor.dirty = false;
+        editor.linkedFileHandle = null;
+        editor.linkedFileName = null;
         editor.refreshAll();
+        editor.refreshFileStatus();
+        editor.setStatus(ok ? 'Proyecto restaurado (auto-guardado).' : 'Proyecto restaurado (sin textura).');
         saveAutosave(editor);
         resolve(true);
       };
@@ -315,4 +398,4 @@ function loadAutosave(editor) {
   });
 }
 
-Object.assign(window, { buildExportData, buildCollision, exportJSON, importJSON, applyImportedData, saveAutosave, loadAutosave });
+Object.assign(window, { buildExportData, buildCollision, exportJSON, importJSON, applyImportedData, saveAutosave, loadAutosave, downloadJSON, openLinkedJSON, saveJSON, saveJSONAs, supportsFileSystemAccess });

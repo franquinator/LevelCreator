@@ -50,6 +50,8 @@ function createEditor() {
     renderer: null,
     ui: null,
     dirty: false,
+    linkedFileHandle: null,
+    linkedFileName: null,
     showGrid: true,
     showRooms: true,
     _listeners: new Set(),
@@ -297,8 +299,15 @@ function createEditor() {
     // ---- misc ----
     setTool(tool) { this.currentTool = tool; if (this.ui) this.ui.refreshTool(); },
     setStatus(msg) { const el = document.getElementById('status-left'); if (el) el.textContent = msg; },
-    markDirty() { this.dirty = true; const el = document.getElementById('status-right'); if (el) el.textContent = 'Modificado (auto-guardado)'; saveAutosave(this); },
-    markSaved() { this.dirty = false; const el = document.getElementById('status-right'); if (el) el.textContent = 'Exportado'; },
+    _fileLabel() { return this.linkedFileName ? ` · ${this.linkedFileName}` : ''; },
+    refreshFileStatus() {
+      const el = document.getElementById('status-right');
+      if (!el) return;
+      const file = this.linkedFileName ? `Vinculado: ${this.linkedFileName}` : 'Sin archivo vinculado';
+      el.textContent = this.dirty ? `Modificado${this._fileLabel()} (auto-guardado)` : `${file}`;
+    },
+    markDirty() { this.dirty = true; this.refreshFileStatus(); saveAutosave(this); },
+    markSaved() { this.dirty = false; this.refreshFileStatus(); },
 
     refreshAll() {
       this.renderer?.renderAll();

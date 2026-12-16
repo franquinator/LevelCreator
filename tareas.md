@@ -124,6 +124,14 @@
 - [x] No se exporta al JSON del juego
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
+## Vincular JSON (sesión)
+- [x] Botones Abrir JSON / Guardar / Guardar como / Exportar copia
+- [x] Guardar sobrescribe el archivo vinculado (File System Access API, Chrome/Edge)
+- [x] Fallback: si no hay API/handle, se usa descarga con el nombre vinculado
+- [x] Carga por input legado conserva nombre pero pide "Guardar como" para vincular
+- [x] Estado en barra muestra archivo vinculado / modificado
+- [x] Vínculo solo de sesión (no se persiste el handle)
+
 ## Campo Tipo
 - [x] Campo "Tipo" por habitación, con valores sugeridos (aula, baño, subida, bajada) y default `aula`
 - [x] Se muestra en la lista de habitaciones y se exporta en `rooms[].type`
