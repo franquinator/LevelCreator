@@ -240,13 +240,12 @@ function initUI(editor) {
       const minSize = room.noTiles ? 1 : 3;
       wrap.innerHTML = `
         <label>Nombre <input type="text" id="room-name" value="${escapeAttr(room.name)}" /></label>
-        <label>Tipo <input type="text" id="room-type" list="room-type-options" value="${escapeAttr(room.type ?? '')}" placeholder="ej. sala, pasillo, cocina" /></label>
+        <label>Tipo <input type="text" id="room-type" list="room-type-options" value="${escapeAttr(room.type ?? '')}" placeholder="ej. aula, baño, subida, bajada" /></label>
         <datalist id="room-type-options">
-          <option value="normal"></option>
-          <option value="sala"></option>
-          <option value="pasillo"></option>
-          <option value="cocina"></option>
-          <option value="dormitorio"></option>
+          <option value="aula"></option>
+          <option value="baño"></option>
+          <option value="subida"></option>
+          <option value="bajada"></option>
         </datalist>
         <div class="row">
           <label>X <input type="number" id="room-x" value="${room.x}" min="0" /></label>

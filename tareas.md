@@ -125,7 +125,7 @@
 - [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
 
 ## Campo Tipo
-- [x] Campo "Tipo" por habitación, con valores sugeridos (normal, sala, pasillo, cocina, dormitorio)
+- [x] Campo "Tipo" por habitación, con valores sugeridos (aula, baño, subida, bajada) y default `aula`
 - [x] Se muestra en la lista de habitaciones y se exporta en `rooms[].type`
 - [x] Compatible con JSON anterior: si falta, se muestra vacío; undo/redo lo restaura
 - [x] Verificado con Chrome headless: creación, edición, export y undo
