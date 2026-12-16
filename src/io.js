@@ -1,0 +1,318 @@
+const AUTOSAVE_KEY = 'creador_niveles_autosave_v1';
+
+function readUIState() {
+  const get = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  const checked = (id) => { const el = document.getElementById(id); return el ? !!el.checked : false; };
+  return {
+    preset: get('autotile-preset-select') || 'default',
+    floorTileInput: get('room-floor-tile'),
+    showTileIds: checked('chk-tile-ids'),
+    showGrid: checked('chk-grid'),
+    showRooms: checked('chk-rooms'),
+    refLockAspect: checked('ref-lock-aspect'),
+    tool: (document.querySelector('.tool-btn.active') || {}).dataset?.tool || 'brush',
+    selectedTile: null,
+  };
+}
+
+function buildExportData(editor, includeRuntime = false) {
+  const collision = buildCollision(editor);
+  const data = {
+    version: 1,
+    tileSize: editor.tileSize,
+    mapWidth: editor.mapWidth,
+    mapHeight: editor.mapHeight,
+    tileset: {
+      image: editor.tileset.name || 'tileset.png',
+      columns: editor.tileset.columns,
+      rows: editor.tileset.rows,
+      tileCount: editor.tileset.tileCount,
+      tileWidth: editor.tileSize,
+      tileHeight: editor.tileSize,
+    },
+    layers: editor.layers.map(l => ({
+      name: l.name,
+      type: l.type || 'tile',
+      visible: !!l.visible,
+      locked: !!l.locked,
+      opacity: l.opacity ?? 1,
+      overPlayer: !!l.overPlayer,
+      data: Array.from(l.data),
+    })),
+    rooms: editor.rooms.map(r => ({ ...r })),
+    collision: {
+      blockedLayers: [...editor.collision.blockedLayers],
+      blockedTiles: [...editor.collision.blockedTiles],
+      map: collision,
+    },
+    autotile: JSON.parse(JSON.stringify(editor.autotile)),
+  };
+  if (includeRuntime) {
+    data.tilesetDataUrl = editor.tileset.dataUrl || null;
+    data.uiState = readUIState();
+    data.uiState.selectedTile = editor.selectedTile;
+    data.uiState.roomFloorTile = editor.roomFloorTile;
+    // Imagen de guía: solo en autosave, nunca en export JSON
+    if (editor.reference && editor.reference.dataUrl) {
+      data.reference = {
+        name: editor.reference.name || '',
+        dataUrl: editor.reference.dataUrl,
+        x: editor.reference.x || 0,
+        y: editor.reference.y || 0,
+        width: editor.reference.width || 0,
+        height: editor.reference.height || 0,
+        rotation: editor.reference.rotation || 0,
+        opacity: editor.reference.opacity ?? 0.5,
+        visible: editor.reference.visible !== false,
+        locked: !!editor.reference.locked,
+      };
+    }
+  }
+  return data;
+}
+
+function buildCollision(editor) {
+  const size = editor.mapWidth * editor.mapHeight;
+  const out = new Array(size).fill(0);
+  const blockedLayers = new Set(editor.collision.blockedLayers || []);
+  const blockedTiles = new Set((editor.collision.blockedTiles || []).map(n => parseInt(n, 10)));
+  for (const layer of editor.layers) {
+    if (!blockedLayers.has(layer.name)) continue;
+    for (let i = 0; i < size; i++) {
+      const v = layer.data[i];
+      if (v !== -1) out[i] = 1;
+    }
+  }
+  // Also mark specific blocked tile IDs on any layer
+  if (blockedTiles.size > 0) {
+    for (const layer of editor.layers) {
+      for (let i = 0; i < size; i++) {
+        const v = layer.data[i];
+        if (blockedTiles.has(v)) out[i] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function exportJSON(editor) {
+  const data = buildExportData(editor);
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mapa.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+  editor.markSaved();
+  editor.setStatus('JSON exportado (mapa.json).');
+}
+
+function importJSON(editor, file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        applyImportedData(editor, data);
+        resolve(data);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function applyImportedData(editor, data) {
+  if (!data || typeof data !== 'object') throw new Error('JSON inválido.');
+  const w = parseInt(data.mapWidth, 10);
+  const h = parseInt(data.mapHeight, 10);
+  if (!w || !h) throw new Error('mapWidth/mapHeight inválidos.');
+
+  editor.mapWidth = w;
+  editor.mapHeight = h;
+  editor.tileSize = parseInt(data.tileSize, 10) || 32;
+
+  // tileset meta (image is not embedded)
+  if (data.tileset) {
+    editor.tileset.name = data.tileset.image || editor.tileset.name;
+    editor.tileset.columns = data.tileset.columns || editor.tileset.columns;
+    editor.tileset.rows = data.tileset.rows || editor.tileset.rows;
+    editor.tileset.tileCount = data.tileset.tileCount || (editor.tileset.columns * editor.tileset.rows);
+  }
+
+  // layers
+  if (Array.isArray(data.layers) && data.layers.length > 0) {
+    editor.layers = data.layers.map(l => {
+      const size = w * h;
+      let arr = Array.isArray(l.data) ? l.data.slice(0, size) : [];
+      if (arr.length < size) arr = arr.concat(new Array(size - arr.length).fill(-1));
+      return {
+        name: l.name || 'layer',
+        type: l.type || 'tile',
+        visible: l.visible !== false,
+        locked: !!l.locked,
+        opacity: l.opacity ?? 1,
+        overPlayer: !!l.overPlayer,
+        data: arr,
+      };
+    });
+  }
+
+  // rooms
+  editor.rooms = Array.isArray(data.rooms) ? data.rooms.map(r => ({ ...r })) : [];
+  // recompute room id seq
+  let maxId = 0;
+  for (const r of editor.rooms) {
+    const m = String(r.id).match(/(\d+)/);
+    if (m) maxId = Math.max(maxId, parseInt(m[1], 10));
+  }
+  editor._roomIdSeq = maxId + 1;
+
+  // collision
+  if (data.collision) {
+    editor.collision.blockedLayers = Array.isArray(data.collision.blockedLayers) ? data.collision.blockedLayers : ['walls','wall_front'];
+    editor.collision.blockedTiles = Array.isArray(data.collision.blockedTiles) ? data.collision.blockedTiles : [];
+  }
+
+  // autotile
+  if (data.autotile && typeof data.autotile === 'object') {
+    editor.autotile = {
+      ...editor.autotile,
+      ...data.autotile,
+      roles: { ...(editor.autotile.roles || {}), ...((data.autotile.roles) || {}) },
+    };
+  }
+
+  editor.history.clear();
+  editor.activeLayerIndex = 0;
+  editor.markDirty();
+  editor.refreshAll();
+  editor.setStatus('Mapa importado desde JSON.');
+}
+
+function saveAutosave(editor) {
+  if (editor._suppressAutosave) return;
+  try {
+    const data = buildExportData(editor, true);
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data));
+  } catch (e) {
+    // localStorage quota: try saving without the embedded texture
+    try {
+      const data = buildExportData(editor, true);
+      data.tilesetDataUrl = null;
+      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data));
+      console.warn('Autosave: textura demasiado grande, guardada solo la configuración.', e);
+    } catch (e2) {
+      console.warn('Autosave failed:', e2);
+    }
+  }
+}
+
+function restoreUIState(ui) {
+  if (!ui) return;
+  const set = (id, value) => { const el = document.getElementById(id); if (el && value != null) el.value = String(value); };
+  const setChecked = (id, value) => { const el = document.getElementById(id); if (el) el.checked = !!value; };
+  set('autotile-preset-select', ui.preset);
+  set('room-floor-tile', ui.floorTileInput);
+  setChecked('chk-tile-ids', ui.showTileIds);
+  setChecked('chk-grid', ui.showGrid);
+  setChecked('chk-rooms', ui.showRooms);
+  setChecked('ref-lock-aspect', ui.refLockAspect !== false);
+  if (ui.tool) {
+    document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === ui.tool));
+  }
+}
+
+function loadAutosave(editor) {
+  return new Promise((resolve) => {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) { resolve(false); return; }
+      const data = JSON.parse(raw);
+      if (!data || !data.mapWidth || !data.mapHeight || !Array.isArray(data.layers)) { resolve(false); return; }
+
+      editor._suppressAutosave = true;
+      applyImportedData(editor, data);
+      restoreUIState(data.uiState);
+      if (data.uiState) {
+        if (typeof data.uiState.selectedTile === 'number') editor.selectedTile = data.uiState.selectedTile;
+        if (typeof data.uiState.roomFloorTile === 'number') {
+          editor.roomFloorTile = data.uiState.roomFloorTile;
+          const fi = document.getElementById('room-floor-tile');
+          if (fi) fi.value = String(editor.roomFloorTile);
+        }
+        if (typeof data.uiState.showGrid === 'boolean') editor.showGrid = data.uiState.showGrid;
+        if (typeof data.uiState.showRooms === 'boolean') editor.showRooms = data.uiState.showRooms;
+        if (typeof data.uiState.tool === 'string') editor.currentTool = data.uiState.tool;
+      }
+      if (data.autotile && typeof data.autotile.preset === 'string' && !data.uiState) {
+        const sel = document.getElementById('autotile-preset-select');
+        if (sel) sel.value = data.autotile.preset;
+      }
+      const name = data.tileset?.image || 'tileset.png';
+
+      const finish = (ok) => {
+        editor._suppressAutosave = false;
+        const sr = document.getElementById('status-right');
+        if (sr) sr.textContent = ok ? 'Restaurado (auto-guardado)' : 'Restaurado (sin textura)';
+        editor.dirty = false;
+        editor.refreshAll();
+        saveAutosave(editor);
+        resolve(true);
+      };
+
+      const restoreReference = () => {
+        const ref = data.reference;
+        if (!ref || !ref.dataUrl) { finish(!!data.tilesetDataUrl && !!editor.tileset.image); return; }
+        const img = new Image();
+        img.onload = () => {
+          editor.reference.image = img;
+          editor.reference.name = ref.name || 'referencia.png';
+          editor.reference.dataUrl = ref.dataUrl;
+          editor.reference.x = ref.x || 0;
+          editor.reference.y = ref.y || 0;
+          editor.reference.width = ref.width || img.width;
+          editor.reference.height = ref.height || img.height;
+          editor.reference.rotation = ref.rotation || 0;
+          editor.reference.opacity = ref.opacity ?? 0.5;
+          editor.reference.visible = ref.visible !== false;
+          editor.reference.locked = !!ref.locked;
+          // sync UI
+          const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+          set('ref-x', editor.reference.x); set('ref-y', editor.reference.y);
+          set('ref-w', editor.reference.width); set('ref-h', editor.reference.height);
+          set('ref-opacity', editor.reference.opacity);
+          set('ref-rotation', editor.reference.rotation || 0);
+          const vis = document.getElementById('ref-visible'); if (vis) vis.checked = editor.reference.visible;
+          const lock = document.getElementById('ref-locked'); if (lock) lock.checked = editor.reference.locked;
+          const info = document.getElementById('reference-info'); if (info) info.textContent = `Cargada: ${editor.reference.name}`;
+          finish(!!editor.tileset.image);
+        };
+        img.onerror = () => finish(!!editor.tileset.image);
+        img.src = ref.dataUrl;
+      };
+
+      if (data.tilesetDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          editor.setTilesetImage(img, name, data.tilesetDataUrl);
+          restoreReference();
+        };
+        img.onerror = () => restoreReference();
+        img.src = data.tilesetDataUrl;
+      } else {
+        restoreReference();
+      }
+    } catch (e) {
+      editor._suppressAutosave = false;
+      console.warn('Autosave load failed:', e);
+      resolve(false);
+    }
+  });
+}
+
+Object.assign(window, { buildExportData, buildCollision, exportJSON, importJSON, applyImportedData, saveAutosave, loadAutosave });

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Creador de Niveles - Interiores 3/4</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-title">Creador de Niveles</span>
+        <span class="brand-sub">Interiores 3/4 Top-Down</span>
+      </div>
+      <div class="toolbar" id="toolbar">
+        <div class="tool-group">
+          <button class="tool-btn active" data-tool="brush" title="Pincel (B)">🖌 Pincel</button>
+          <button class="tool-btn" data-tool="eraser" title="Borrador (E)">⌫ Borrador</button>
+          <button class="tool-btn" data-tool="rect" title="Rectángulo de tiles (R)">▭ Rectángulo</button>
+          <button class="tool-btn" data-tool="fill" title="Relleno (G)">🪣 Relleno</button>
+          <button class="tool-btn" data-tool="eyedropper" title="Cuentagotas (I / clic der)">🎯 Cuentagotas</button>
+          <button class="tool-btn" data-tool="room" title="Habitación (H)">🏠 Habitación</button>
+        </div>
+        <div class="tool-group">
+          <button class="btn" id="btn-undo" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
+          <button class="btn" id="btn-redo" title="Rehacer (Ctrl+Y)">↷ Rehacer</button>
+        </div>
+        <div class="tool-group map-size">
+          <label>W <input type="number" id="map-width" min="1" max="200" value="40" /></label>
+          <label>H <input type="number" id="map-height" min="1" max="200" value="30" /></label>
+          <button class="btn" id="btn-resize">Aplicar tamaño</button>
+        </div>
+        <div class="tool-group">
+          <button class="btn" id="btn-new">Nuevo</button>
+          <label class="btn file-btn">Cargar JSON<input type="file" id="input-load-json" accept=".json" hidden /></label>
+          <button class="btn primary" id="btn-export">Exportar JSON</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel panel-left">
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Tileset</h2>
+            <label class="btn small file-btn">Cargar PNG<input type="file" id="input-tileset" accept="image/*" hidden /></label>
+          </div>
+          <div class="tileset-info" id="tileset-info">Sin tileset cargado (32x32)</div>
+          <div class="tileset-wrap" id="tileset-wrap">
+            <canvas id="tileset-canvas"></canvas>
+            <div id="tileset-selection" class="tileset-selection"></div>
+          </div>
+          <div class="tileset-meta">
+            <span>Tile: <strong id="selected-tile-label">-1</strong></span>
+            <span id="tileset-size-label"></span>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Autotile / Paredes</h2>
+          </div>
+          <div class="field">
+            <label>Esquema
+              <select id="autotile-scheme">
+                <option value="blob47">8-bit Blob (47)</option>
+                <option value="bit4">4-bit (16)</option>
+                <option value="rpg16">RPGMaker (16)</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+          </div>
+          <div class="field">
+            <label>Preset
+              <select id="autotile-preset-select">
+                <option value="default">Personalizado</option>
+                <option value="room_builder">Room Builder (rojo + cuadros)</option>
+              </select>
+            </label>
+          </div>
+          <div class="field row">
+            <button class="btn small" id="btn-apply-preset">Aplicar preset</button>
+            <label class="inline-check"><input type="checkbox" id="chk-tile-ids" /> Ver IDs en tileset</label>
+          </div>
+          <div class="autotile-map" id="autotile-map">
+            <div class="hint">Selecciona un rol y haz clic en el tileset para asignar el tile. Para la cara frontal se usan 2 tiles (superior/inferior).</div>
+            <div class="autotile-roles" id="autotile-roles"></div>
+          </div>
+          <div class="field row">
+            <label>Tile suelo (habitación) <input type="number" id="room-floor-tile" value="0" min="-1" /></label>
+          </div>
+          <div class="hint small">Suelo actual: tile <strong id="room-floor-preview">0</strong> (clic en un tile del tileset para cambiarlo)</div>
+          <div class="hint small">Tip: usa el cuentagotas sobre el tileset para elegir rápido.</div>
+        </section>
+      </aside>
+
+      <main class="viewport-area">
+        <div class="viewport-toolbar">
+          <span id="cursor-info">Tile: (-, -)</span>
+          <span id="zoom-info">Zoom: 100%</span>
+          <label class="inline-check"><input type="checkbox" id="chk-grid" checked /> Grilla</label>
+          <label class="inline-check"><input type="checkbox" id="chk-rooms" checked /> Habitaciones</label>
+          <span class="hint">Rueda: zoom · Espacio+arrastrar: paneo · Clic der: cuentagotas</span>
+        </div>
+        <div id="viewport" class="viewport"></div>
+      </main>
+
+      <aside class="panel panel-right">
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Capas</h2>
+            <button class="btn small" id="btn-add-layer">+ Capa</button>
+          </div>
+          <div class="layers-list" id="layers-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Habitaciones</h2>
+          </div>
+          <div class="rooms-list" id="rooms-list"></div>
+          <div class="room-props" id="room-props">
+            <div class="hint">Dibuja un rectángulo con la herramienta Habitación para crear una.</div>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Imagen de guía</h2>
+            <label class="btn small file-btn">Cargar<input type="file" id="input-reference" accept="image/*" hidden /></label>
+          </div>
+          <div class="hint small" id="reference-info">Sin imagen de guía. No se exporta al JSON.</div>
+          <div class="field row">
+            <label>X <input type="number" id="ref-x" value="0" step="1" /></label>
+            <label>Y <input type="number" id="ref-y" value="0" step="1" /></label>
+          </div>
+          <div class="field row">
+            <label>Ancho <input type="number" id="ref-w" value="0" min="1" step="1" /></label>
+            <label>Alto <input type="number" id="ref-h" value="0" min="1" step="1" /></label>
+          </div>
+          <div class="field">
+            <label class="inline-check"><input type="checkbox" id="ref-lock-aspect" checked /> Mantener proporción</label>
+          </div>
+          <div class="field row">
+            <label>Rotación (°) <input type="number" id="ref-rotation" value="0" step="1" /></label>
+            <button class="btn small" id="btn-ref-rotate">+90°</button>
+          </div>
+          <div class="field">
+            <label>Opacidad <input type="range" id="ref-opacity" min="0" max="1" step="0.05" value="0.5" /></label>
+          </div>
+          <div class="field row">
+            <label class="inline-check"><input type="checkbox" id="ref-visible" checked /> Visible</label>
+            <label class="inline-check"><input type="checkbox" id="ref-locked" /> Bloquear</label>
+          </div>
+          <div class="field row">
+            <button class="btn small" id="btn-ref-fit">Ajustar al mapa</button>
+            <button class="btn small danger" id="btn-ref-clear">Quitar</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="panel-header">
+            <h2>Colisión</h2>
+          </div>
+          <div class="field">
+            <label>Capas bloqueadas (coma)</label>
+            <input type="text" id="collision-layers" value="walls,wall_front" />
+          </div>
+          <div class="field">
+            <label>Tiles bloqueados (IDs, coma)</label>
+            <input type="text" id="collision-tiles" value="" placeholder="ej: 5,6,7" />
+          </div>
+          <div class="hint small">El export incluye `collision.map` (0/1) generado a partir de esto.</div>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span id="status-left">Listo</span>
+      <span id="status-right">Sin guardar</span>
+    </footer>
+  </div>
+
+  <!-- PixiJS v8 (UMD/global) -->
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8/dist/pixi.min.js"></script>
+
+  <!-- App scripts (orden por dependencias, sin ES modules para permitir abrir con doble clic) -->
+  <script src="src/history.js"></script>
+  <script src="src/layers.js"></script>
+  <script src="src/autotile/schemes.js"></script>
+  <script src="src/autotile/autotiler.js"></script>
+  <script src="src/io.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/tools/brush.js"></script>
+  <script src="src/tools/room.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/editor.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

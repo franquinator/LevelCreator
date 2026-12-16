@@ -1,0 +1,140 @@
+# Tareas - Creador de Niveles (Interiores 3/4 Top-Down)
+
+## Decisiones base
+- [x] Confirmar stack: web estática con **PixiJS v8** (CDN/ESM, sin build)
+- [x] Tamaño de tile: **32x32 px**
+- [x] Vista: **3/4 top-down**
+- [x] Paredes: **pared TRASERA (arriba) = 2 tiles de alto** (cara que mira a cámara, va en `wall_top` sobre el personaje), **bordes laterales y frontal (abajo) = 1 tile** — corregido a pedido del usuario
+- [x] Exportación: **JSON compatible con PixiJS** (incluye colisión)
+
+## 1. Esqueleto del proyecto
+- [x] Crear `index.html` con layout (barra superior, panel tileset, viewport, panel capas/habitaciones)
+- [x] Crear `styles.css` con estilos base de la UI
+- [x] Crear estructura `src/` (`main.js`, `editor.js`, `renderer.js`, `ui.js`)
+- [x] Integrar PixiJS v8 por CDN/UMD global + scripts clásicos (sin módulos ES → permite abrir `index.html` con doble clic; sin problema CORS de `file://`)
+
+## 2. Viewport y mapa (PixiJS)
+- [x] Inicializar aplicación Pixi y canvas en el contenedor central
+- [x] Representar estado del mapa (ancho, alto, tileSize 32, capas)
+- [x] Dibujar grilla sobre el mapa
+- [x] Implementar zoom con rueda del mouse
+- [x] Implementar paneo (espacio + arrastrar / botón medio)
+- [x] Ajustar/redimensionar tamaño del mapa (nuevo mapa)
+
+## 3. Tileset
+- [x] Cargar imagen de tileset (PNG) desde archivo local
+- [x] Calcular columnas/filas según tamaño de tile (32x32)
+- [x] Mostrar panel de tileset con selección de tile
+- [x] Mostrar tile seleccionado (preview) y su índice (`row * columns + col`)
+- [x] Soporte para cambiar tileset manteniendo el mapa
+
+## 4. Capas
+- [x] Modelo de capas (`name`, `type`, `visible`, `locked`, `opacity`, `data`)
+- [x] Crear capas por defecto: `floor`, `walls`, `wall_front`, `wall_top`, `decor`
+- [x] Renderizar cada capa como contenedor Pixi en orden
+- [x] UI de capas: seleccionar capa activa
+- [x] UI de capas: crear, renombrar, eliminar
+- [x] UI de capas: reordenar (arriba/abajo)
+- [x] UI de capas: toggle visibilidad y bloqueo
+- [x] UI de capas: control de opacidad
+- [x] Marcar `wall_top` con `overPlayer: true` para el export
+
+## 5. Herramienta pincel
+- [x] Pintar tile seleccionado en la capa activa (click/arrastre)
+- [x] Borrador (asignar `-1`)
+- [x] Herramienta rectángulo de tiles (rellenar área arrastrando)
+- [x] Herramienta relleno tipo bucket
+- [x] Eyedropper (clic derecho / Alt+click) para tomar tile del mapa
+- [x] Respetar capa bloqueada/oculta (no pintar si está bloqueada)
+
+## 6. Deshacer / rehacer
+- [x] Implementar historial de comandos (`history.js`)
+- [x] Soportar undo/redo para pintado y borrado
+- [x] Soportar undo/redo para operaciones compuestas (rectángulo, bucket, habitación)
+- [x] Atajos: `Ctrl+Z` (deshacer) y `Ctrl+Y` / `Ctrl+Shift+Z` (rehacer)
+
+## 7. Auto-tiling configurable
+- [x] Definir estructura de preset de autotile (mapeo de roles -> índices de tile)
+- [x] Implementar esquemas seleccionables: 4-bit (16), 8-bit/blob47 (47), RPGMaker-16, custom
+- [x] Calcular bitmask según vecinos (N/E/S/W + diagonales según esquema)
+- [x] Resolver pieza correcta según máscara y esquema (base implementada; blob47 simplificado por roles)
+- [x] Soportar piezas para 3/4 top-down:
+  - [x] Bordes superiores/traseros (1 tile)
+  - [x] Cara frontal (2 tiles de alto: superior + inferior)
+  - [x] Laterales (1 tile)
+  - [x] Esquinas exteriores/interiores, T, cruces, extremos, aislado (según esquema/mapeo)
+- [x] UI para elegir esquema de autotile
+- [x] UI para mapear/cambiar piezas (picker desde tileset por cada rol)
+- [x] Guardar/cargar preset de autotile en el proyecto (JSON/localStorage)
+- [ ] Recalcular auto-tiling automáticamente al pintar paredes manualmente (pendiente: hoy se recalcula por colocación de habitación; falta hook en pincel para autotile en tiempo real)
+
+## 8. Modo habitaciones (rectángulo + autorelleno)
+- [x] Herramienta de habitación: dibujar rectángulo con mouse (snap a grilla)
+- [x] Al soltar: crear entidad habitación (`id`, `name`, `x`, `y`, `w`, `h`, `floorTile`, `wallPreset`)
+- [x] Autorrellenar suelo **solo en el interior** del rectángulo: los 4 bordes quedan para paredes (mínimo 3x3). Fix: el suelo ahora vive en `editor.roomFloorTile` (estado, no solo DOM), se sincroniza al seleccionar tile del tileset o al editar el campo, con preview visible y persistencia en autoguardado
+- [x] Colocar paredes en perímetro según preset/esquema:
+  - [x] Fila superior (ry-1 + ry) → pared trasera de **2 tiles** (arriba en `wall_top`, abajo en `walls`)
+  - [x] Fila inferior (bottom) → borde frontal de **1 tile** (`wall_front`)
+  - [x] Laterales → bordes laterales (1 tile)
+  - [x] Esquinas → piezas de esquina correctas
+- [x] Fusionar paredes al crear habitaciones contiguas (base por mapeo/colocación; mejorar con recalculo bitmask dinámico)
+- [x] Renderizar overlay de habitación (rectángulo semitransparente + etiqueta)
+- [x] UI de habitaciones: lista, seleccionar, renombrar, cambiar tipo/props, borrar
+- [x] Permitir editar habitación (propiedades + re-aplicar) y recalcular suelo/paredes
+- [x] Hacer que la creación/edición de habitación sea un solo paso de undo/redo
+
+## 9. Colisión
+- [x] Definir modelo de colisión (`blockedLayers`, `blockedTiles`, `map` 0/1)
+- [x] Generar mapa de colisión a partir de capas/tiles bloqueados
+- [x] Permitir configurar qué capas/tiles bloquean desde la UI
+- [x] Incluir colisión en el JSON exportado
+
+## 10. Exportar / Importar / Persistencia
+- [x] Exportar mapa a JSON (formato PixiJS-friendly)
+- [x] Importar JSON y reconstruir mapa/capas/habitaciones/autotile
+- [x] Validación básica al importar (versión, dimensiones, datos)
+- [x] Guardado automático en `localStorage`
+- [x] Cargar último proyecto desde `localStorage`
+- [x] Persistir **textura del tileset** embebida como data URL en el autoguardado (sin CORS, funciona con `file://`)
+- [x] Persistir **preset de autotile**, tile de suelo, esquema, herramienta, tile seleccionado y toggles de UI
+- [x] Fallback si `localStorage` se llena: guarda configuración sin la textura
+- [x] Acción "Nuevo mapa" (con confirmación)
+
+## 11. Pulido y UX
+- [x] Atajos de teclado (herramientas, undo/redo)
+- [x] Indicador de coordenada/tile bajo el cursor
+- [x] Toggle de grilla y de overlays de habitaciones
+- [x] Manejo de errores básico (tileset faltante, JSON inválido)
+- [ ] Probar flujo completo manualmente (cargar tileset real → mapear roles → crear habitaciones → pintar detalles → exportar JSON)
+- [x] Documentar en `README.md` el formato JSON y cómo cargarlo en PixiJS
+
+## Análisis del tileset del usuario
+- [x] Analizar `Room_Builder_free_32x32.png`: grilla 17x23 (544x736), 391 tiles; diagrama "room border/ceiling" en filas 0-3, 8 estilos de pared de 2 tiles de alto (filas 5-20), suelos en columna 11+.
+- [x] Agregar preset "Room Builder" (pared roja IDs 85-111 + suelo cuadros 130) aplicable desde el panel con un clic.
+- [x] Agregar toggle "Ver IDs en tileset" para navegar hojas grandes.
+
+## Imagen de guía (fondo)
+- [x] Cargar imagen de fondo/guía (PNG/JPG) desde el panel derecho
+- [x] Posición (X/Y), tamaño (ancho/alto) y opacidad configurables
+- [x] Toggle visible/bloquear y botones "Ajustar al mapa" / "Quitar"
+- [x] Render detrás de capas y grilla (sigue cámara/zoom)
+- [x] Fix: `bindReferenceUI` recibía `ui` pero no lo declaraba como parámetro (causaba `ReferenceError: ui is not defined`).
+- [x] Toggle "Mantener proporción" para ancho/alto de la imagen de guía (aspect ratio lock).
+- [x] Rotación de imagen de guía (campo en grados + botón +90°, persistida).
+- [x] No se exporta al JSON del juego
+- [x] Se guarda/restaura en autoguardado (localStorage) junto con la textura del tileset
+
+## Cambios recientes
+- [x] Convertir todos los `src/*.js` de módulos ES a scripts globales (`window.*`) para evitar CORS con `file://`.
+- [x] `index.html`: cargar PixiJS v8 UMD (`pixi.min.js`) + scripts en orden de dependencias (sin `type="module"`).
+- [x] Fix `SyntaxError: Identifier 'PIXI' has already been declared`: usar alias `pixi = window.PIXI` (UMD ya define `PIXI` global) y llamar `window.createRenderer(...)` desde `main.js`.
+- [x] Debug con Chrome headless: verificado flujo completo (seleccionar tile → crear habitación → suelo interior → aplicar cambios en habitación existente). Fix: preview de suelo, veto de tiles transparentes como suelo y clamp de valores -1/NaN.
+
+## Notas / pendientes siguientes
+- [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).
+- [ ] Soporte de "stamp" multi-tile / selección rectangular en tileset.
+- [ ] Mover/redimensionar habitación con drag directo en el canvas (hoy se edita por formulario).
+- [ ] Exportar/importar preset de autotile como archivo separado.
+- [ ] Opción de empaquetar proyecto (mapa + referencia de tileset).
+- [ ] Vista previa de colisión en el editor (overlay).
+- [ ] Ajustar mapeo específico según el tileset real del usuario (cuando lo cargue).

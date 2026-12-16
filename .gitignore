@@ -1,0 +1,18 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Node / tooling
+node_modules/
+dist/
+.vite/
+
+# Archivos temporales del editor
+*_ids.png
+crop_*.png
+test_*.html
+test_*.js
+analizar_*.js
+generar_*.py

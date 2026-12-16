@@ -1,0 +1,335 @@
+
+
+
+
+const DEFAULT_LAYERS = [
+  { name: 'floor',      type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: false },
+  { name: 'walls',      type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: false },
+  { name: 'wall_front', type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: false },
+  { name: 'wall_top',   type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: true  },
+  { name: 'decor',      type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: false },
+];
+
+function createEditor() {
+  const editor = {
+    tileSize: 32,
+    mapWidth: 40,
+    mapHeight: 30,
+    layers: [],
+    rooms: [],
+    activeLayerIndex: 0,
+    selectedTile: 0,
+    roomFloorTile: 0,
+    currentTool: 'brush',
+    tileset: {
+      image: null,      // HTMLImageElement
+      name: 'tileset.png',
+      columns: 8,
+      rows: 8,
+      tileCount: 64,
+    },
+    autotile: createDefaultAutotileConfig(),
+    collision: {
+      blockedLayers: ['walls', 'wall_front'],
+      blockedTiles: [],
+    },
+    reference: {
+      image: null,
+      name: '',
+      dataUrl: null,
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
+      opacity: 0.5,
+      visible: true,
+      locked: false,
+    },
+    history: new History(),
+    renderer: null,
+    ui: null,
+    dirty: false,
+    showGrid: true,
+    showRooms: true,
+    _listeners: new Set(),
+    _roomIdSeq: 1,
+
+    // ---- events ----
+    on(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); },
+    emit() { for (const fn of this._listeners) fn(this); },
+
+    // ---- init ----
+    initMap(width = 40, height = 30, preserve = false) {
+      const old = { layers: this.layers, width: this.mapWidth, height: this.mapHeight };
+      this.mapWidth = clampInt(width, 1, 400);
+      this.mapHeight = clampInt(height, 1, 400);
+      if (!preserve || old.layers.length === 0) {
+        this.layers = DEFAULT_LAYERS.map(def => this._makeLayer(def));
+        this.rooms = [];
+        this.activeLayerIndex = 0;
+        this.history.clear();
+        this._roomIdSeq = 1;
+      } else {
+        this.layers = old.layers.map(layer => ({
+          ...layer,
+          data: resizeData(layer.data, old.width, old.height, this.mapWidth, this.mapHeight),
+        }));
+        this.rooms = this.rooms.filter(r => r.x < this.mapWidth && r.y < this.mapHeight);
+      }
+      this.dirty = true;
+      this.refreshAll();
+    },
+
+    _makeLayer(def) {
+      return {
+        name: def.name,
+        type: def.type || 'tile',
+        visible: def.visible !== false,
+        locked: !!def.locked,
+        opacity: def.opacity ?? 1,
+        overPlayer: !!def.overPlayer,
+        data: new Array(this.mapWidth * this.mapHeight).fill(-1),
+      };
+    },
+
+    // ---- layers ----
+    get activeLayer() { return this.layers[this.activeLayerIndex] || null; },
+    getLayerByName(name) { return this.layers.find(l => l.name === name) || null; },
+    ensureLayer(name, def = {}) {
+      let l = this.getLayerByName(name);
+      if (!l) {
+        l = this._makeLayer({ name, type: 'tile', visible: true, locked: false, opacity: 1, overPlayer: !!def.overPlayer });
+        this.layers.push(l);
+      }
+      return l;
+    },
+    addLayer(name) {
+      const base = name || `layer_${this.layers.length + 1}`;
+      let unique = base;
+      let i = 2;
+      while (this.layers.some(l => l.name === unique)) unique = `${base}_${i++}`;
+      const layer = this._makeLayer({ name: unique, type: 'tile', visible: true, locked: false, opacity: 1 });
+      this.layers.push(layer);
+      this.activeLayerIndex = this.layers.length - 1;
+      this.markDirty();
+      this.refreshAll();
+      return layer;
+    },
+    removeLayer(index) {
+      if (this.layers.length <= 1) return;
+      this.layers.splice(index, 1);
+      if (this.activeLayerIndex >= this.layers.length) this.activeLayerIndex = this.layers.length - 1;
+      this.markDirty();
+      this.refreshAll();
+    },
+    moveLayer(index, dir) {
+      const ni = index + dir;
+      if (ni < 0 || ni >= this.layers.length) return;
+      const [item] = this.layers.splice(index, 1);
+      this.layers.splice(ni, 0, item);
+      if (this.activeLayerIndex === index) this.activeLayerIndex = ni;
+      else if (this.activeLayerIndex === ni) this.activeLayerIndex = index;
+      this.markDirty();
+      this.refreshAll();
+    },
+    setActiveLayer(index) {
+      if (index >= 0 && index < this.layers.length) {
+        this.activeLayerIndex = index;
+        this.emit();
+        if (this.ui) this.ui.refreshLayers();
+      }
+    },
+
+    // ---- tiles ----
+    inBounds(x, y) { return x >= 0 && y >= 0 && x < this.mapWidth && y < this.mapHeight; },
+    idx(x, y) { return y * this.mapWidth + x; },
+    getTile(layerName, x, y) {
+      const l = this.getLayerByName(layerName);
+      if (!l || !this.inBounds(x, y)) return -1;
+      return l.data[this.idx(x, y)];
+    },
+    setTile(layerName, x, y, value) {
+      const l = this.getLayerByName(layerName);
+      if (!l || l.locked || !this.inBounds(x, y)) return false;
+      const i = this.idx(x, y);
+      if (l.data[i] === value) return false;
+      l.data[i] = value;
+      return true;
+    },
+    setTileInLayer(layer, x, y, value) {
+      if (!layer || layer.locked || !this.inBounds(x, y)) return false;
+      const i = this.idx(x, y);
+      if (layer.data[i] === value) return false;
+      layer.data[i] = value;
+      return true;
+    },
+    getTileFromLayer(layer, x, y) {
+      if (!layer || !this.inBounds(x, y)) return -1;
+      return layer.data[this.idx(x, y)];
+    },
+
+    // ---- paint operations (recorded) ----
+    paintCells(cells, layerName = null) {
+      // cells: [{x,y,value,layer?}]
+      const changes = [];
+      for (const c of cells) {
+        const layer = c.layer ? this.getLayerByName(c.layer) : (layerName ? this.getLayerByName(layerName) : this.activeLayer);
+        if (!layer || layer.locked || !this.inBounds(c.x, c.y)) continue;
+        const i = this.idx(c.x, c.y);
+        const before = layer.data[i];
+        const after = c.value;
+        if (before === after) continue;
+        changes.push({ layer: layer.name, index: i, x: c.x, y: c.y, before, after });
+        layer.data[i] = after;
+      }
+      if (changes.length === 0) return false;
+      this.history.push({
+        type: 'paint',
+        do: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; } },
+        undo: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; } },
+      });
+      this.markDirty();
+      this.renderer?.renderMap();
+      return true;
+    },
+
+    beginStroke() {
+      this._strokeChanges = new Map(); // key: layerName|index -> change
+      this._strokeActive = true;
+    },
+    strokeCell(layerName, x, y, value) {
+      if (!this._strokeActive) return false;
+      const layer = this.getLayerByName(layerName) || this.activeLayer;
+      if (!layer || layer.locked || !this.inBounds(x, y)) return false;
+      const i = this.idx(x, y);
+      const key = layer.name + '|' + i;
+      const before = this._strokeChanges.has(key) ? this._strokeChanges.get(key).before : layer.data[i];
+      const after = value;
+      if (before === after && !this._strokeChanges.has(key)) return false;
+      if (layer.data[i] === after) return false;
+      this._strokeChanges.set(key, { layer: layer.name, index: i, x, y, before, after });
+      layer.data[i] = after;
+      this.markDirty();
+      return true;
+    },
+    endStroke() {
+      if (!this._strokeActive) return;
+      this._strokeActive = false;
+      const changes = Array.from(this._strokeChanges.values()).filter(c => c.before !== c.after);
+      this._strokeChanges = null;
+      if (changes.length === 0) return;
+      this.history.push({
+        type: 'paint',
+        do: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; } },
+        undo: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; } },
+      });
+    },
+
+    // ---- rooms ----
+    nextRoomId() { return 'room_' + (this._roomIdSeq++); },
+    addRoom(room) {
+      this.rooms.push(room);
+      this.markDirty();
+    },
+    removeRoom(id) {
+      const i = this.rooms.findIndex(r => r.id === id);
+      if (i >= 0) {
+        this.rooms.splice(i, 1);
+        this.markDirty();
+        this.refreshAll();
+      }
+    },
+    getRoom(id) { return this.rooms.find(r => r.id === id) || null; },
+
+    // ---- reference image (guía, no se exporta) ----
+    setReferenceImage(img, name, dataUrl = null) {
+      this.reference.image = img;
+      this.reference.name = name || 'referencia.png';
+      this.reference.width = img.width;
+      this.reference.height = img.height;
+      if (this.reference.x === 0 && this.reference.y === 0) {
+        // leave at 0,0
+      }
+      if (dataUrl) this.reference.dataUrl = dataUrl;
+      else {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.width; c.height = img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          this.reference.dataUrl = c.toDataURL('image/png');
+        } catch (e) { console.warn('No se pudo guardar la imagen de referencia:', e); }
+      }
+      this.markDirty();
+      this.refreshAll();
+    },
+    clearReferenceImage() {
+      this.reference.image = null;
+      this.reference.name = '';
+      this.reference.dataUrl = null;
+      this.reference.width = 0;
+      this.reference.height = 0;
+      this.markDirty();
+      this.refreshAll();
+    },
+
+    // ---- tileset ----
+    setTilesetImage(img, name, dataUrl = null) {
+      this.tileset.image = img;
+      this.tileset.name = name || 'tileset.png';
+      this.tileset.columns = Math.max(1, Math.floor(img.width / this.tileSize));
+      this.tileset.rows = Math.max(1, Math.floor(img.height / this.tileSize));
+      this.tileset.tileCount = this.tileset.columns * this.tileset.rows;
+      if (this.selectedTile >= this.tileset.tileCount) this.selectedTile = 0;
+      if (dataUrl) this.tileset.dataUrl = dataUrl;
+      else {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.width; c.height = img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          this.tileset.dataUrl = c.toDataURL('image/png');
+        } catch (e) { console.warn('No se pudo guardar la textura:', e); }
+      }
+      this.markDirty();
+      this.refreshAll();
+    },
+
+    // ---- misc ----
+    setTool(tool) { this.currentTool = tool; if (this.ui) this.ui.refreshTool(); },
+    setStatus(msg) { const el = document.getElementById('status-left'); if (el) el.textContent = msg; },
+    markDirty() { this.dirty = true; const el = document.getElementById('status-right'); if (el) el.textContent = 'Modificado (auto-guardado)'; saveAutosave(this); },
+    markSaved() { this.dirty = false; const el = document.getElementById('status-right'); if (el) el.textContent = 'Exportado'; },
+
+    refreshAll() {
+      this.renderer?.renderAll();
+      if (this.ui) this.ui.refreshAll();
+      this.emit();
+    },
+  };
+
+  editor.initMap(40, 30, false);
+  editor.dirty = false;
+  const sr = typeof document !== 'undefined' && document.getElementById('status-right');
+  if (sr) sr.textContent = 'Sin cambios';
+  return editor;
+}
+
+function clampInt(v, min, max) {
+  v = parseInt(v, 10);
+  if (Number.isNaN(v)) v = min;
+  return Math.max(min, Math.min(max, v));
+}
+
+function resizeData(oldData, oldW, oldH, newW, newH) {
+  const out = new Array(newW * newH).fill(-1);
+  const mw = Math.min(oldW, newW);
+  const mh = Math.min(oldH, newH);
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      out[y * newW + x] = oldData[y * oldW + x];
+    }
+  }
+  return out;
+}
+
+Object.assign(window, { createEditor, clampInt, resizeData });
