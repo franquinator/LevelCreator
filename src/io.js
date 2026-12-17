@@ -10,6 +10,7 @@ function readUIState() {
     showGrid: checked('chk-grid'),
     showRooms: checked('chk-rooms'),
     refLockAspect: checked('ref-lock-aspect'),
+    objectSnap: checked('object-snap'),
     tool: (document.querySelector('.tool-btn.active') || {}).dataset?.tool || 'brush',
     selectedTile: null,
   };
@@ -30,8 +31,12 @@ function serializeObjects(editor) {
     defId: String(it.defId || ''),
     x: Number(it.x) || 0,
     y: Number(it.y) || 0,
+    scale: Number.isFinite(it.scale) ? it.scale : 1,
+    rotation: Number.isFinite(it.rotation) ? it.rotation : 0,
+    opacity: Number.isFinite(it.opacity) ? it.opacity : 1,
+    zIndex: Number.isFinite(it.zIndex) ? it.zIndex : Number(it.y) || 0,
   }));
-  return { catalog, instances };
+  return { catalog, instances, snapToGrid: !!editor.objectSnap };
 }
 
 function objectIdSeq(items, prefix) {
@@ -301,8 +306,13 @@ function applyImportedData(editor, data, opts = {}) {
       defId: String(it.defId),
       x: Number(it.x) || 0,
       y: Number(it.y) || 0,
+      scale: Number.isFinite(it.scale) ? it.scale : 1,
+      rotation: Number.isFinite(it.rotation) ? it.rotation : 0,
+      opacity: Number.isFinite(it.opacity) ? it.opacity : 1,
+      zIndex: Number.isFinite(it.zIndex) ? it.zIndex : Number(it.y) || 0,
     }));
   editor.objects = { catalog, instances };
+  if (typeof rawObjects.snapToGrid === 'boolean') editor.objectSnap = rawObjects.snapToGrid;
   editor.selectedObjectCatalogId = catalog.length ? catalog[0].id : null;
   editor.selectedObjectInstanceId = null;
   editor._objectIdSeq = objectIdSeq(catalog, 'obj_');
@@ -360,6 +370,7 @@ function restoreUIState(ui) {
   setChecked('chk-grid', ui.showGrid);
   setChecked('chk-rooms', ui.showRooms);
   setChecked('ref-lock-aspect', ui.refLockAspect !== false);
+  setChecked('object-snap', !!ui.objectSnap);
   if (ui.tool) {
     document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === ui.tool));
   }
@@ -385,6 +396,7 @@ function loadAutosave(editor) {
         }
         if (typeof data.uiState.showGrid === 'boolean') editor.showGrid = data.uiState.showGrid;
         if (typeof data.uiState.showRooms === 'boolean') editor.showRooms = data.uiState.showRooms;
+        if (typeof data.uiState.objectSnap === 'boolean') editor.objectSnap = data.uiState.objectSnap;
         if (typeof data.uiState.tool === 'string') editor.currentTool = data.uiState.tool;
       }
       if (data.autotile && typeof data.autotile.preset === 'string' && !data.uiState) {

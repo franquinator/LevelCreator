@@ -155,14 +155,20 @@
 - [x] Herramienta "Objeto" (O) y botón de carga PNG en el panel de objetos
 - [x] Campo "Categoría" aplicado al definir el objeto (default `General`)
 - [x] Catálogo de definiciones (`id`, `name`, `category`, `dataUrl`, `width`, `height`)
-- [x] Colocación clickeando el canvas, sin snap a grilla (posición en píxeles del mundo, redondeada)
+- [x] Colocación clickeando el canvas (posición en píxeles del mundo, redondeada)
 - [x] Múltiples instancias del mismo `defId` en posiciones distintas
+- [x] Selección y **arrastre** de instancias en el canvas (un solo paso de undo/redo por movimiento)
+- [x] Outline de selección para ver qué instancia está activa
+- [x] Edición de definición: nombre, categoría, ancho/alto y "Reemplazar PNG" (con undo/redo)
+- [x] Edición de instancia: X/Y, escala, rotación, opacidad y Z (con undo/redo)
+- [x] Modo **Snap a grilla** para colocar/arrastrar (múltiplos de `tileSize`), con `Alt` para ignorarlo
 - [x] Lista de instancias con selección y eliminación (también deshacible/rehacible)
-- [x] Render en Pixi con textura cacheada por definición y un sprite por instancia
+- [x] Render en Pixi con textura cacheada por definición, sprite por instancia y orden por `zIndex`/`y`
 - [x] Export/import en `objects.catalog` e `objects.instances`, con PNG embebido en `dataUrl`
 - [x] Persistencia en autoguardado (catálogo + instancias + data URLs)
 - [x] Recuperación de secuencias de IDs al importar para no repetir `obj_N` / `objinst_N`
 - [x] Verificado con Chrome headless: carga por input de archivo con categoría, 2 instancias por clic en canvas, sprites dibujados, export con 2 instancias y data URL, undo/redo, reimport y restauración desde `localStorage`
+- [x] Verificado con Chrome headless: snap (100,50) → (96,64), arrastre con snap → (192,128) y undo/redo, `Alt` bypassea snap, edición de definición/instancia desde inputs, export/import de `scale`/`rotation`/`opacity`/`zIndex`/`snapToGrid` y restauración desde autosave
 
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
@@ -175,6 +181,7 @@
 - [x] Fix `SyntaxError: Identifier 'PIXI' has already been declared`: usar alias `pixi = window.PIXI` (UMD ya define `PIXI` global) y llamar `window.createRenderer(...)` desde `main.js`.
 - [x] Debug con Chrome headless: verificado flujo completo (seleccionar tile → crear habitación → suelo interior → aplicar cambios en habitación existente). Fix: preview de suelo, veto de tiles transparentes como suelo y clamp de valores -1/NaN.
 - [x] Documentación actualizada para objetos libres: `README.md` (incluye corrección de ejecución por doble clic / `file://`) y `GUIA_PIXIJS.md` (sección `objects`).
+- [x] `src/tools/object.js` separa hit-test, colocación y arrastre de instancias; `ui.js` muestra propiedades editables de definición/instancia.
 
 ## Notas / pendientes siguientes
 - [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).

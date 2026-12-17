@@ -33,12 +33,13 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
     { "id": "room_1", "name": "Habitación 1", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 130, "type": "aula" }
   ],
   "objects": {
+    "snapToGrid": true,
     "catalog": [
       { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
     ],
     "instances": [
-      { "id": "objinst_1", "defId": "obj_1", "x": 100, "y": 51 },
-      { "id": "objinst_2", "defId": "obj_1", "x": 141, "y": 90 }
+      { "id": "objinst_1", "defId": "obj_1", "x": 96, "y": 64, "scale": 1.5, "rotation": 90, "opacity": 0.5, "zIndex": 64 },
+      { "id": "objinst_2", "defId": "obj_1", "x": 128, "y": 96, "scale": 1, "rotation": 0, "opacity": 1, "zIndex": 96 }
     ]
   },
   "collision": {
@@ -61,8 +62,10 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
   - Valor: ID del tile, o `-1` si está vacío.
 - `layers[].overPlayer`: si es `true`, esa capa debe dibujarse **por encima del jugador** (ej. `wall_top`).
 - `rooms[]`: metadata de habitaciones (coordenadas en tiles). Útil para lógica del juego (spawn, nombre de zona, etc.). `rooms[].type` es opcional (`aula`, `baño`, `subida`, `bajada`).
-- `objects.catalog[]`: definiciones de PNG. `dataUrl` viene embebido en el JSON, `width`/`height` son el tamaño original en píxeles, `category` es libre.
-- `objects.instances[]`: colocaciones. `x`/`y` son píxeles del mundo (no tiles, sin snap). Muchas instancias pueden apuntar al mismo `defId`.
+- `objects.snapToGrid`: preferencia del editor (al colocar/arrastrar); el juego no la necesita.
+- `objects.catalog[]`: definiciones de PNG. `dataUrl` viene embebido en el JSON, `width`/`height` son el tamaño original en píxeles, `name`/`category` son libres.
+- `objects.instances[]`: colocaciones. `x`/`y` son píxeles del mundo (no tiles). Muchas instancias pueden apuntar al mismo `defId`.
+- `scale`, `rotation` (grados), `opacity` (0-1) y `zIndex` (profundidad; por defecto `y`) son editables por instancia.
 - `collision.map`: arreglo plano 0/1 (`1` = bloqueado). Listo para colisiones por grilla.
 - `autotile`: configuración del editor (normalmente no hace falta en el juego).
 
@@ -165,21 +168,26 @@ async function loadLevel(mapUrl) {
   }
 
   const objects = new Container();
+  objects.sortableChildren = true;
   for (const inst of map.objects?.instances || []) {
     const def = (map.objects?.catalog || []).find(o => o.id === inst.defId);
     const tex = objectTextures.get(inst.defId);
     if (!def || !tex) continue;
 
     const sprite = new Sprite(tex);
+    const scale = inst.scale ?? 1;
     sprite.x = inst.x;          // píxeles del mundo, sin grilla
     sprite.y = inst.y;
-    sprite.width = def.width || tex.width;
-    sprite.height = def.height || tex.height;
+    sprite.width = (def.width || tex.width) * scale;
+    sprite.height = (def.height || tex.height) * scale;
+    sprite.rotation = ((inst.rotation || 0) * Math.PI) / 180;
+    sprite.alpha = inst.opacity ?? 1;
+    sprite.zIndex = inst.zIndex ?? inst.y;
     objects.addChild(sprite);
   }
 
   // Si querés profundidad 3/4, meté este contenedor entre belowPlayer y abovePlayer
-  // y ordená sus hijos por y (junto al jugador/NPCs).
+  // (sortableChildren dibuja por zIndex, que por defecto es y).
   world.addChild(objects);
 
   return { app, map, world, belowPlayer, abovePlayer, objects, textureCache };
@@ -278,19 +286,20 @@ function getRoomAt(map, tileX, tileY) {
 
 ## 7) Objetos PNG libres
 
-Los objetos no pertenecen a ninguna capa de tiles ni se ajustan a la grilla:
+Los objetos no pertenecen a ninguna capa de tiles. El editor permite colocarlos libremente o con **Snap a grilla** (múltiplos de `tileSize`), y arrastrarlos para moverlos:
 
-- `objects.catalog`: una entrada por PNG cargado en el editor (con `dataUrl`).
+- `objects.catalog`: una entrada por PNG cargado (con `dataUrl`, `name`, `category`, `width`, `height`).
 - `objects.instances`: una entrada por colocación; `defId` indica qué PNG usar.
 - Las coordenadas `x`/`y` son píxeles del mundo (esquina superior izquierda del sprite).
-- Para profundidad 3/4, ordená jugador, NPCs y objetos por `y`.
+- Cada instancia define `scale`, `rotation`, `opacity` y `zIndex`.
+- Para profundidad 3/4, ordená jugador, NPCs y objetos por `zIndex` (por defecto `y`).
 
 ```js
 for (const def of map.objects.catalog) {
   console.log(def.category, def.name, def.width, def.height);
 }
 for (const inst of map.objects.instances) {
-  console.log(inst.defId, inst.x, inst.y);
+  console.log(inst.defId, inst.x, inst.y, inst.scale, inst.rotation, inst.opacity, inst.zIndex);
 }
 ```
 
@@ -328,4 +337,5 @@ const cy = tileY * tileSize + tileSize / 2;
 - La pared trasera de las habitaciones ocupa 2 tiles de alto (fila superior en `wall_top`, inferior en `walls`); los bordes laterales/frontal son de 1 tile.
 - El JSON exportado **no** incluye la imagen de guía del editor ni la textura embebida del autoguardado del tileset.
 - Los PNG de `objects.catalog` **sí** van embebidos como `dataUrl` en el JSON exportado.
+- `objects.snapToGrid` es solo preferencia del editor; no afecta el render en el juego.
 - El campo `autotile` es metadata del editor; el juego no lo necesita para renderizar.

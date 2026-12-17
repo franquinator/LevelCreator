@@ -231,15 +231,15 @@ function initUI(editor) {
       let html = '<div class="hint">Objetos del catálogo (clic para seleccionar):</div><div class="objects-list">';
       for (const def of (editor.objects && editor.objects.catalog) || []) {
         const sel = editor.selectedObjectCatalogId === def.id ? ' active' : '';
-        html += `<div class="obj-row${sel}" data-def-id="${def.id}">${escapeHtml(def.name)} <span class="meta">(${def.category || 'General'})</span> <button class="btn small danger" data-obj-del="${def.id}" title="Eliminar objeto">✕</button></div>`;
+        html += `<div class="obj-row${sel}" data-def-id="${escapeAttr(def.id)}">${escapeHtml(def.name)} <span class="meta">(${escapeHtml(def.category || 'General')})</span> <button class="btn small danger" data-obj-del="${escapeAttr(def.id)}" title="Eliminar objeto">✕</button></div>`;
       }
       if (!((editor.objects && editor.objects.catalog) || []).length) html += '<div class="hint">Sin objetos cargados.</div>';
-      html += '</div><div class="hint">Instancias (clic para seleccionar):</div><div class="objects-list">';
+      html += '</div><div class="hint">Instancias (clic para seleccionar/arrastrar en canvas):</div><div class="objects-list">';
       for (const inst of (editor.objects && editor.objects.instances) || []) {
         const def = editor.getObjectDef(inst.defId);
         const name = def ? def.name : '(def eliminada)';
         const sel = editor.selectedObjectInstanceId === inst.id ? ' active' : '';
-        html += `<div class="obj-row${sel}" data-inst-id="${inst.id}">${escapeHtml(name)} <span class="meta">(${inst.x}, ${inst.y})</span> <button class="btn small danger" data-objinst-del="${inst.id}" title="Eliminar instancia">✕</button></div>`;
+        html += `<div class="obj-row${sel}" data-inst-id="${escapeAttr(inst.id)}">${escapeHtml(name)} <span class="meta">(${inst.x}, ${inst.y})</span> <button class="btn small danger" data-objinst-del="${escapeAttr(inst.id)}" title="Eliminar instancia">✕</button></div>`;
       }
       if (!((editor.objects && editor.objects.instances) || []).length) html += '<div class="hint">Sin instancias.</div>';
       html += '</div>';
@@ -258,6 +258,105 @@ function initUI(editor) {
         e.stopPropagation();
         editor.removeObjectInstance(b.dataset.objinstDel);
       }));
+
+      const snap = document.getElementById('object-snap');
+      if (snap) snap.checked = !!editor.objectSnap;
+      this.refreshObjectProps();
+    },
+
+    refreshObjectProps() {
+      const wrap = document.getElementById('object-props');
+      if (!wrap) return;
+      const def = editor.getObjectDef(editor.selectedObjectCatalogId);
+      const inst = editor.getObjectInstance(editor.selectedObjectInstanceId);
+      if (!def && !inst) {
+        wrap.innerHTML = '<div class="hint">Seleccioná un objeto o una instancia para editar sus datos.</div>';
+        return;
+      }
+
+      let html = '<div class="hint small">Los cambios se aplican al salir del campo.</div>';
+      if (def) {
+        html += `
+          <div class="hint">Definición: ${escapeHtml(def.name)}</div>
+          <label>Nombre <input type="text" id="obj-edit-name" value="${escapeAttr(def.name)}" /></label>
+          <label>Categoría <input type="text" id="obj-edit-category" value="${escapeAttr(def.category || 'General')}" /></label>
+          <div class="row">
+            <label>Ancho <input type="number" id="obj-edit-w" value="${Number(def.width) || 0}" min="1" /></label>
+            <label>Alto <input type="number" id="obj-edit-h" value="${Number(def.height) || 0}" min="1" /></label>
+          </div>
+          <div class="row">
+            <label class="btn small file-btn">Reemplazar PNG<input type="file" id="input-object-replace" accept="image/png" hidden /></label>
+          </div>
+        `;
+      }
+      if (inst) {
+        html += `
+          <div class="hint">Instancia: ${escapeHtml(inst.id)}</div>
+          <div class="row">
+            <label>X <input type="number" id="obj-inst-x" value="${inst.x}" step="1" /></label>
+            <label>Y <input type="number" id="obj-inst-y" value="${inst.y}" step="1" /></label>
+          </div>
+          <div class="row">
+            <label>Escala <input type="number" id="obj-inst-scale" value="${Number.isFinite(inst.scale) ? inst.scale : 1}" min="0.1" step="0.1" /></label>
+            <label>Rotación° <input type="number" id="obj-inst-rotation" value="${inst.rotation || 0}" step="15" /></label>
+          </div>
+          <div class="row">
+            <label>Opacidad <input type="number" id="obj-inst-opacity" value="${Number.isFinite(inst.opacity) ? inst.opacity : 1}" min="0" max="1" step="0.05" /></label>
+            <label>Z <input type="number" id="obj-inst-z" value="${Number.isFinite(inst.zIndex) ? inst.zIndex : inst.y}" step="1" /></label>
+          </div>
+        `;
+      }
+      wrap.innerHTML = html;
+
+      const bindDefText = (id, key) => {
+        const el = document.getElementById(id);
+        if (el && def) el.addEventListener('change', () => editor.updateObjectDef(def.id, { [key]: el.value }));
+      };
+      const bindDefNum = (id, key) => {
+        const el = document.getElementById(id);
+        if (el && def) el.addEventListener('change', () => {
+          const v = parseInt(el.value, 10);
+          if (Number.isFinite(v) && v > 0) editor.updateObjectDef(def.id, { [key]: v });
+        });
+      };
+      bindDefText('obj-edit-name', 'name');
+      bindDefText('obj-edit-category', 'category');
+      bindDefNum('obj-edit-w', 'width');
+      bindDefNum('obj-edit-h', 'height');
+
+      const bindInstNum = (id, key, parse) => {
+        const el = document.getElementById(id);
+        if (el && inst) el.addEventListener('change', () => {
+          const v = parse(el.value);
+          if (Number.isFinite(v)) editor.updateObjectInstance(inst.id, { [key]: v });
+        });
+      };
+      const int = (v) => parseInt(v, 10);
+      const num = (v) => parseFloat(v);
+      bindInstNum('obj-inst-x', 'x', int);
+      bindInstNum('obj-inst-y', 'y', int);
+      bindInstNum('obj-inst-scale', 'scale', (v) => Math.max(0.1, num(v)));
+      bindInstNum('obj-inst-rotation', 'rotation', num);
+      bindInstNum('obj-inst-opacity', 'opacity', (v) => Math.max(0, Math.min(1, num(v))));
+      bindInstNum('obj-inst-z', 'zIndex', int);
+
+      const replaceInput = document.getElementById('input-object-replace');
+      if (replaceInput && def) replaceInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result);
+          const img = new Image();
+          img.onload = () => {
+            editor.updateObjectDef(def.id, { dataUrl, width: img.width, height: img.height });
+            editor.setStatus(`PNG reemplazado en "${def.name}".`);
+          };
+          img.src = dataUrl;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
     },
 
     selectRoom(id) {
@@ -461,6 +560,7 @@ function initUI(editor) {
   bindKeyboard(editor, ui);
   initBrushTool(editor);
   initRoomTool(editor);
+  initObjectTool(editor);
 
   return ui;
 }
@@ -495,21 +595,8 @@ function bindObjectsUI(editor, ui) {
     e.target.value = '';
   });
 
-  // Placement: click on canvas with tool 'object' adds an instance of selected def
-  const canvas = editor.renderer && editor.renderer.app ? editor.renderer.app.canvas : null;
-  if (canvas) {
-    canvas.addEventListener('pointerdown', (e) => {
-      if (editor.currentTool !== 'object') return;
-      if (e.button !== 0) return;
-      const r = editor.renderer;
-      if (r && (r.isPanning || r.spaceDown)) return;
-      const def = editor.selectedObjectCatalogId ? editor.getObjectDef(editor.selectedObjectCatalogId) : null;
-      if (!def) { editor.setStatus('Seleccioná un objeto del catálogo.'); return; }
-      const w = editor.renderer.screenToWorld(e.clientX, e.clientY);
-      editor.addObjectInstanceAt(def.id, w.x, w.y);
-      editor.setStatus(`Objeto "${def.name}" colocado en (${Math.round(w.x)}, ${Math.round(w.y)}).`);
-    });
-  }
+  const snap = document.getElementById('object-snap');
+  if (snap) snap.addEventListener('change', (e) => editor.setObjectSnap(e.target.checked));
 }
 
 function bindToolbar(editor, ui) {

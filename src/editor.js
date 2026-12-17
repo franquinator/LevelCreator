@@ -22,6 +22,7 @@ function createEditor() {
     roomFloorTile: 0,
     currentTool: 'brush',
     objects: { catalog: [], instances: [] },
+    objectSnap: false,
     selectedObjectCatalogId: null,
     selectedObjectInstanceId: null,
     tileset: {
@@ -260,8 +261,29 @@ function createEditor() {
     nextObjectInstanceId() { return 'objinst_' + (this._objectInstSeq++); },
     getObjectDef(id) { return (this.objects.catalog || []).find(o => o.id === id) || null; },
     getObjectInstance(id) { return (this.objects.instances || []).find(o => o.id === id) || null; },
-    setObjectDefSelection(id) { this.selectedObjectCatalogId = id; if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects(); },
-    setObjectInstanceSelection(id) { this.selectedObjectInstanceId = id; if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects(); },
+    setObjectSnap(enabled) {
+      this.objectSnap = !!enabled;
+      if (this.ui) this.ui.refreshAll();
+      this.setStatus(this.objectSnap ? 'Snap a grilla activado para objetos.' : 'Snap a grilla desactivado para objetos.');
+    },
+    snapObjectPoint(x, y, bypass = false) {
+      if (!this.objectSnap || bypass) return { x, y };
+      const ts = this.tileSize;
+      return { x: Math.round(x / ts) * ts, y: Math.round(y / ts) * ts };
+    },
+    setObjectDefSelection(id) {
+      this.selectedObjectCatalogId = id;
+      this.selectedObjectInstanceId = null;
+      if (this.renderer && this.renderer.renderObjectInstances) this.renderer.renderObjectInstances();
+      if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects();
+    },
+    setObjectInstanceSelection(id) {
+      this.selectedObjectInstanceId = id;
+      const inst = this.getObjectInstance(id);
+      if (inst) this.selectedObjectCatalogId = inst.defId;
+      if (this.renderer && this.renderer.renderObjectInstances) this.renderer.renderObjectInstances();
+      if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects();
+    },
     addObjectDef(def) {
       this.objects.catalog.push(def);
       if (!this.selectedObjectCatalogId) this.selectedObjectCatalogId = def.id;
@@ -314,6 +336,57 @@ function createEditor() {
       this.history.push({ type: 'object-instance', do: doApply, undo: undoApply });
       this.markDirty();
       this.refreshAll();
+    },
+
+    updateObjectDef(id, patch, opts = {}) {
+      const def = this.getObjectDef(id);
+      if (!def) return;
+      const keys = Object.keys(patch).filter(k => JSON.stringify(def[k]) !== JSON.stringify(patch[k]));
+      if (!keys.length) return;
+      const before = {};
+      for (const k of keys) before[k] = def[k];
+      const after = {};
+      for (const k of keys) after[k] = patch[k];
+      const apply = (values) => {
+        Object.assign(def, values);
+        if (values.dataUrl !== undefined && this.renderer && this.renderer.clearObjectTextureCache) {
+          this.renderer.clearObjectTextureCache();
+        }
+        if (opts.markDirty !== false) this.markDirty();
+        if (opts.refresh !== false) this.refreshAll();
+      };
+      apply(after);
+      if (opts.history !== false) {
+        this.history.push({
+          type: 'object-def-edit',
+          do: () => apply(after),
+          undo: () => apply(before),
+        });
+      }
+    },
+
+    updateObjectInstance(id, patch, opts = {}) {
+      const inst = this.getObjectInstance(id);
+      if (!inst) return;
+      const keys = Object.keys(patch).filter(k => JSON.stringify(inst[k]) !== JSON.stringify(patch[k]));
+      if (!keys.length) return;
+      const before = {};
+      for (const k of keys) before[k] = inst[k];
+      const after = {};
+      for (const k of keys) after[k] = patch[k];
+      const apply = (values) => {
+        Object.assign(inst, values);
+        if (opts.markDirty !== false) this.markDirty();
+        if (opts.refresh !== false) this.refreshAll();
+      };
+      apply(after);
+      if (opts.history !== false) {
+        this.history.push({
+          type: 'object-instance-edit',
+          do: () => apply(after),
+          undo: () => apply(before),
+        });
+      }
     },
 
     // ---- reference image (guía, no se exporta) ----

@@ -31,8 +31,8 @@ Opcionalmente también podés servirlo:
    - **Cuentagotas (I / clic derecho / Alt+clic)**: toma un tile del mapa.
    - **Habitación (H)**: arrastra un rectángulo para crear una habitación.
    - **Habitación vacía (M)**: crea solo metadata, sin pintar tiles.
-   - **Objeto (O)**: coloca la instancia del PNG seleccionado donde hagas clic (sin snap a grilla).
-4. Para objetos: escribe una **categoría**, carga un PNG en el panel "Objetos", selecciónalo y usá la herramienta Objeto. Podés colocar muchas instancias del mismo PNG; cada una se elimina desde la lista de instancias.
+   - **Objeto (O)**: clic en vacío coloca una instancia; clic sobre un objeto lo selecciona y arrastrándolo lo movés.
+4. Para objetos: escribe una **categoría**, carga un PNG en el panel "Objetos" y selecciónalo. Podés colocar muchas instancias del mismo PNG, arrastrarlas y editar sus datos (posición, escala, rotación, opacidad y Z) en el panel. Activá **Snap a grilla** si querés que colocación/arrastre se ajusten a tiles; `Alt` lo ignora momentáneamente.
 5. Configura el mapeo de autotile (panel "Autotile / Paredes"): selecciona un rol y haz clic en el tileset para asignarle un tile. Luego crea habitaciones.
 6. Ajusta capas (visibilidad, bloqueo, opacidad, orden).
 7. Exporta a JSON.
@@ -45,6 +45,7 @@ Opcionalmente también podés servirlo:
 - `Ctrl+Z`: deshacer
 - `Ctrl+Y` o `Ctrl+Shift+Z`: rehacer
 - `B/E/R/G/I/H/M/O`: cambiar herramienta
+- `Alt` + clic/arrastre con Objeto: ignorar snap a grilla
 
 ## Guardado automático
 
@@ -52,7 +53,8 @@ El editor guarda automáticamente en `localStorage`:
 
 - el mapa completo (capas, habitaciones, colisión, autotile, objetos),
 - **la textura del tileset embebida** como data URL (para que no haya que volver a cargarla al reiniciar),
-- **los PNG de objetos embebidos** como data URL (catálogo + instancias),
+- **los PNG de objetos embebidos** como data URL (catálogo + instancias y su escala/rotación/opacidad/Z),
+- el modo **Snap a grilla** de objetos,
 - el preset seleccionado, el tile de suelo, la herramienta activa y los toggles de grilla/IDs.
 
 Al abrir de nuevo, todo se restaura. Si la imagen es muy grande y supera la cuota de `localStorage`, se guarda la configuración pero no la textura (habrá que volver a cargarla).
@@ -76,12 +78,13 @@ El JSON exportado para el juego no incluye la textura embebida del tileset (solo
     { "id": "room_1", "name": "Cocina", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 12, "type": "aula" }
   ],
   "objects": {
+    "snapToGrid": true,
     "catalog": [
       { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
     ],
     "instances": [
-      { "id": "objinst_1", "defId": "obj_1", "x": 100, "y": 51 },
-      { "id": "objinst_2", "defId": "obj_1", "x": 141, "y": 90 }
+      { "id": "objinst_1", "defId": "obj_1", "x": 96, "y": 64, "scale": 1.5, "rotation": 90, "opacity": 0.5, "zIndex": 64 },
+      { "id": "objinst_2", "defId": "obj_1", "x": 128, "y": 96, "scale": 1, "rotation": 0, "opacity": 1, "zIndex": 96 }
     ]
   },
   "collision": {
@@ -97,8 +100,10 @@ El JSON exportado para el juego no incluye la textura embebida del tileset (solo
 - `-1` = celda vacía.
 - Índice de tile: `id = row * columns + col`.
 - Coordenadas de tile en la imagen: `sx = (id % columns) * 32`, `sy = Math.floor(id / columns) * 32`.
-- `objects.catalog`: definiciones de PNG (`dataUrl`, `width`, `height`, `category`).
-- `objects.instances`: posiciones en **píxeles del mundo** (`x`, `y`), sin alinear a la grilla. Varias instancias pueden compartir el mismo `defId`.
+- `objects.snapToGrid`: preferencia del editor; al colocar/arrastrar ajusta a múltiplos de `tileSize` (`Alt` lo bypassea).
+- `objects.catalog`: definiciones de PNG (`dataUrl`, `name`, `category`, `width`, `height`).
+- `objects.instances`: posiciones en **píxeles del mundo** (`x`, `y`), sin alinear a la grilla salvo que actives snap. Varias instancias pueden compartir el mismo `defId`.
+- Cada instancia admite `scale`, `rotation` (grados), `opacity` (0-1) y `zIndex` (profundidad 3/4; por defecto `y`).
 
 ## Cargar en PixiJS (ejemplo)
 
@@ -148,12 +153,17 @@ for (const inst of map.objects?.instances || []) {
   const tex = objectTextures.get(inst.defId);
   if (!def || !tex) continue;
   const sprite = new Sprite(tex);
+  const scale = inst.scale ?? 1;
   sprite.x = inst.x;
   sprite.y = inst.y;
-  sprite.width = def.width || tex.width;
-  sprite.height = def.height || tex.height;
+  sprite.width = (def.width || tex.width) * scale;
+  sprite.height = (def.height || tex.height) * scale;
+  sprite.rotation = ((inst.rotation || 0) * Math.PI) / 180;
+  sprite.alpha = inst.opacity ?? 1;
+  sprite.zIndex = inst.zIndex ?? inst.y;
   objectsContainer.addChild(sprite);
 }
+objectsContainer.sortableChildren = true; // dibuja por zIndex/y
 app.stage.addChild(objectsContainer); // o insertalo según profundidad (y)
 ```
 

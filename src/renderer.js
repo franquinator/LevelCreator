@@ -27,6 +27,8 @@ async function createRenderer(editor) {
   const roomLabels = new pixi.Container();
   const overlayGfx = new pixi.Graphics(); // hover / placement preview
   const objectContainer = new pixi.Container(); // free objects (not grid-anchored)
+  objectContainer.sortableChildren = true;
+  const objectSelectionGfx = new pixi.Graphics();
 
   world.addChild(referenceContainer);
   world.addChild(layersContainer);
@@ -35,6 +37,7 @@ async function createRenderer(editor) {
   world.addChild(roomLabels);
   world.addChild(overlayGfx);
   world.addChild(objectContainer);
+  world.addChild(objectSelectionGfx);
 
   const layerContainers = new Map(); // layerName -> Container
 
@@ -259,6 +262,7 @@ async function createRenderer(editor) {
 
   function clearObjectTextureCache() {
     objectContainer.removeChildren();
+    objectSelectionGfx.clear();
     objectTextures.clear();
     objectImages.clear();
   }
@@ -284,8 +288,56 @@ async function createRenderer(editor) {
     return null; // se renderiza automáticamente cuando termina de cargar
   }
 
+  function objectBounds(inst, def) {
+    const scale = Number.isFinite(inst.scale) ? inst.scale : 1;
+    return {
+      x: inst.x || 0,
+      y: inst.y || 0,
+      w: (def && def.width ? def.width : 0) * scale,
+      h: (def && def.height ? def.height : 0) * scale,
+      rotation: ((inst.rotation || 0) * Math.PI) / 180,
+    };
+  }
+
+  function hitTestObject(wx, wy) {
+    const instances = (editor.objects && editor.objects.instances) || [];
+    for (let i = instances.length - 1; i >= 0; i--) {
+      const inst = instances[i];
+      const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
+      if (!def) continue;
+      const b = objectBounds(inst, def);
+      if (!b.w || !b.h) continue;
+      const dx = wx - b.x;
+      const dy = wy - b.y;
+      const cos = Math.cos(-b.rotation);
+      const sin = Math.sin(-b.rotation);
+      const lx = dx * cos - dy * sin;
+      const ly = dx * sin + dy * cos;
+      if (lx >= 0 && lx <= b.w && ly >= 0 && ly <= b.h) return inst;
+    }
+    return null;
+  }
+
+  function drawObjectSelection() {
+    objectSelectionGfx.clear();
+    const inst = editor.getObjectInstance ? editor.getObjectInstance(editor.selectedObjectInstanceId) : null;
+    if (!inst) return;
+    const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
+    if (!def) return;
+    const b = objectBounds(inst, def);
+    const pad = 3 / camera.zoom;
+    objectSelectionGfx
+      .rect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2)
+      .stroke({ color: 0x4da3ff, width: 2 / camera.zoom });
+    const hs = 3 / camera.zoom;
+    for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+      objectSelectionGfx.rect(hx - hs, hy - hs, hs * 2, hs * 2).fill({ color: 0x4da3ff });
+    }
+  }
+
   function renderObjectInstances() {
     objectContainer.removeChildren();
+    objectSelectionGfx.clear();
     if (!editor.objects || !Array.isArray(editor.objects.instances)) return;
     for (const inst of editor.objects.instances) {
       const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
@@ -293,15 +345,20 @@ async function createRenderer(editor) {
       if (!tex) continue;
       try {
         const sprite = new pixi.Sprite(tex);
+        const scale = Number.isFinite(inst.scale) ? inst.scale : 1;
         sprite.x = inst.x || 0;
         sprite.y = inst.y || 0;
-        sprite.width = def.width || tex.width;
-        sprite.height = def.height || tex.height;
+        sprite.width = (def.width || tex.width) * scale;
+        sprite.height = (def.height || tex.height) * scale;
+        sprite.rotation = ((inst.rotation || 0) * Math.PI) / 180;
+        sprite.alpha = Number.isFinite(inst.opacity) ? inst.opacity : 1;
+        sprite.zIndex = Number.isFinite(inst.zIndex) ? inst.zIndex : (inst.y || 0);
         objectContainer.addChild(sprite);
       } catch (e) {
         console.warn('No se pudo renderizar objeto:', def.name, e);
       }
     }
+    drawObjectSelection();
   }
 
   function renderAll() {
@@ -381,6 +438,8 @@ async function createRenderer(editor) {
     renderRooms,
     renderObjectInstances,
     clearObjectTextureCache,
+    hitTestObject,
+    objectContainer,
     renderReference,
     drawHover,
     drawRectPreview,

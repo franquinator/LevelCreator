@@ -168,6 +168,11 @@ select { padding: 5px; }
 .obj-row:hover { background: #353a45; }
 .obj-row.active { border-color: var(--accent); background: #2a3a50; }
 .obj-row .meta { color: var(--muted); font-size: 10px; margin-left: auto; white-space: nowrap; }
+.object-props { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.object-props label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
+.object-props .row { display: flex; gap: 6px; }
+.object-props .row label { flex: 1; }
+.object-props input[type="number"] { width: 100%; }
 
 /* Status bar */
 .statusbar {

@@ -138,9 +138,11 @@
           <div class="field row">
             <label>Categoría <input type="text" id="object-category" value="General" placeholder="General" /></label>
           </div>
-          <div class="hint small">Objetos libres (no anclados a la grilla). Seleccioná un objeto y hacé clic en el canvas para colocarlo.</div>
+          <label class="inline-check"><input type="checkbox" id="object-snap" /> Snap a grilla (Alt lo ignora)</label>
+          <div class="hint small">Objetos libres. Seleccioná uno y hacé clic en el canvas para colocarlo; arrastrá una instancia para moverla.</div>
           <div id="objects-list"></div>
-          <div class="hint small">Instancias: clic en el canvas con la herramienta Objeto.</div>
+          <div class="object-props" id="object-props"></div>
+          <div class="hint small">Con la herramienta Objeto: clic vacío = colocar, clic sobre objeto = seleccionar/arrastrar.</div>
         </section>
 
         <section class="panel-section">
@@ -224,6 +226,7 @@
   <script src="src/renderer.js"></script>
   <script src="src/tools/brush.js"></script>
   <script src="src/tools/room.js"></script>
+  <script src="src/tools/object.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/editor.js"></script>
   <script src="src/main.js"></script>
