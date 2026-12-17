@@ -26,6 +26,7 @@ async function createRenderer(editor) {
   const roomsGfx = new pixi.Graphics();
   const roomLabels = new pixi.Container();
   const overlayGfx = new pixi.Graphics(); // hover / placement preview
+  const objectContainer = new pixi.Container(); // free objects (not grid-anchored)
 
   world.addChild(referenceContainer);
   world.addChild(layersContainer);
@@ -33,6 +34,7 @@ async function createRenderer(editor) {
   world.addChild(roomsGfx);
   world.addChild(roomLabels);
   world.addChild(overlayGfx);
+  world.addChild(objectContainer);
 
   const layerContainers = new Map(); // layerName -> Container
 
@@ -77,6 +79,8 @@ async function createRenderer(editor) {
   // --- Texture cache ---
   let tilesetTexture = null;
   let tileTextures = new Map(); // id -> Texture
+  const objectTextures = new Map(); // object def id -> Texture
+  const objectImages = new Map();   // object def id -> HTMLImageElement
 
   function rebuildTilesetTextures() {
     tileTextures.clear();
@@ -253,6 +257,53 @@ async function createRenderer(editor) {
     }
   }
 
+  function clearObjectTextureCache() {
+    objectContainer.removeChildren();
+    objectTextures.clear();
+    objectImages.clear();
+  }
+
+  function getObjectTexture(def) {
+    if (!def || !def.id || !def.dataUrl) return null;
+    if (objectTextures.has(def.id)) return objectTextures.get(def.id);
+
+    if (!objectImages.has(def.id)) {
+      const img = new Image();
+      objectImages.set(def.id, img);
+      img.onload = () => {
+        try {
+          objectTextures.set(def.id, pixi.Texture.from(img));
+          renderObjectInstances();
+        } catch (e) {
+          console.warn('No se pudo crear la textura del objeto:', def.name, e);
+        }
+      };
+      img.onerror = () => console.warn('No se pudo cargar la imagen del objeto:', def.name);
+      img.src = def.dataUrl;
+    }
+    return null; // se renderiza automáticamente cuando termina de cargar
+  }
+
+  function renderObjectInstances() {
+    objectContainer.removeChildren();
+    if (!editor.objects || !Array.isArray(editor.objects.instances)) return;
+    for (const inst of editor.objects.instances) {
+      const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
+      const tex = getObjectTexture(def);
+      if (!tex) continue;
+      try {
+        const sprite = new pixi.Sprite(tex);
+        sprite.x = inst.x || 0;
+        sprite.y = inst.y || 0;
+        sprite.width = def.width || tex.width;
+        sprite.height = def.height || tex.height;
+        objectContainer.addChild(sprite);
+      } catch (e) {
+        console.warn('No se pudo renderizar objeto:', def.name, e);
+      }
+    }
+  }
+
   function renderAll() {
     rebuildTilesetTextures();
     ensureLayerContainers();
@@ -260,6 +311,7 @@ async function createRenderer(editor) {
     renderMap();
     renderGrid();
     renderRooms();
+    renderObjectInstances();
   }
 
   // --- Input: pan & zoom ---
@@ -327,6 +379,8 @@ async function createRenderer(editor) {
     renderLayer,
     renderGrid,
     renderRooms,
+    renderObjectInstances,
+    clearObjectTextureCache,
     renderReference,
     drawHover,
     drawRectPreview,

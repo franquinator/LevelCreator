@@ -22,6 +22,7 @@
           <button class="tool-btn" data-tool="eyedropper" title="Cuentagotas (I / clic der)">🎯 Cuentagotas</button>
           <button class="tool-btn" data-tool="room" title="Habitación (H)">🏠 Habitación</button>
           <button class="tool-btn" data-tool="room-empty" title="Habitación sin tiles, solo metadata (M)">⬚ Habitación vacía</button>
+          <button class="tool-btn" data-tool="object" title="Colocar objeto (O)">🖼 Objeto</button>
         </div>
         <div class="tool-group">
           <button class="btn" id="btn-undo" title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
@@ -127,6 +128,19 @@
           <div class="room-props" id="room-props">
             <div class="hint">Dibuja un rectángulo con la herramienta Habitación para crear una.</div>
           </div>
+        </section>
+
+        <section class="panel-section objects-section">
+          <div class="panel-header">
+            <h2>Objetos</h2>
+            <label class="btn small file-btn">Cargar PNG<input type="file" id="input-objects" accept="image/png" hidden /></label>
+          </div>
+          <div class="field row">
+            <label>Categoría <input type="text" id="object-category" value="General" placeholder="General" /></label>
+          </div>
+          <div class="hint small">Objetos libres (no anclados a la grilla). Seleccioná un objeto y hacé clic en el canvas para colocarlo.</div>
+          <div id="objects-list"></div>
+          <div class="hint small">Instancias: clic en el canvas con la herramienta Objeto.</div>
         </section>
 
         <section class="panel-section">

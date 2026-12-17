@@ -30,8 +30,17 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
     }
   ],
   "rooms": [
-    { "id": "room_1", "name": "Habitación 1", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 130 }
+    { "id": "room_1", "name": "Habitación 1", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 130, "type": "aula" }
   ],
+  "objects": {
+    "catalog": [
+      { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
+    ],
+    "instances": [
+      { "id": "objinst_1", "defId": "obj_1", "x": 100, "y": 51 },
+      { "id": "objinst_2", "defId": "obj_1", "x": 141, "y": 90 }
+    ]
+  },
   "collision": {
     "blockedLayers": ["walls", "wall_front"],
     "blockedTiles": [],
@@ -51,7 +60,9 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
   - Índice del array: `index = y * mapWidth + x`
   - Valor: ID del tile, o `-1` si está vacío.
 - `layers[].overPlayer`: si es `true`, esa capa debe dibujarse **por encima del jugador** (ej. `wall_top`).
-- `rooms[]`: metadata de habitaciones (coordenadas en tiles). Útil para lógica del juego (spawn, nombre de zona, etc.).
+- `rooms[]`: metadata de habitaciones (coordenadas en tiles). Útil para lógica del juego (spawn, nombre de zona, etc.). `rooms[].type` es opcional (`aula`, `baño`, `subida`, `bajada`).
+- `objects.catalog[]`: definiciones de PNG. `dataUrl` viene embebido en el JSON, `width`/`height` son el tamaño original en píxeles, `category` es libre.
+- `objects.instances[]`: colocaciones. `x`/`y` son píxeles del mundo (no tiles, sin snap). Muchas instancias pueden apuntar al mismo `defId`.
 - `collision.map`: arreglo plano 0/1 (`1` = bloqueado). Listo para colisiones por grilla.
 - `autotile`: configuración del editor (normalmente no hace falta en el juego).
 
@@ -147,7 +158,31 @@ async function loadLevel(mapUrl) {
     else belowPlayer.addChild(layerContainer);
   }
 
-  return { app, map, world, belowPlayer, abovePlayer, textureCache };
+  // 6. Objetos PNG libres (una textura por definición, un sprite por instancia)
+  const objectTextures = new Map();
+  for (const def of map.objects?.catalog || []) {
+    objectTextures.set(def.id, await Assets.load(def.dataUrl));
+  }
+
+  const objects = new Container();
+  for (const inst of map.objects?.instances || []) {
+    const def = (map.objects?.catalog || []).find(o => o.id === inst.defId);
+    const tex = objectTextures.get(inst.defId);
+    if (!def || !tex) continue;
+
+    const sprite = new Sprite(tex);
+    sprite.x = inst.x;          // píxeles del mundo, sin grilla
+    sprite.y = inst.y;
+    sprite.width = def.width || tex.width;
+    sprite.height = def.height || tex.height;
+    objects.addChild(sprite);
+  }
+
+  // Si querés profundidad 3/4, meté este contenedor entre belowPlayer y abovePlayer
+  // y ordená sus hijos por y (junto al jugador/NPCs).
+  world.addChild(objects);
+
+  return { app, map, world, belowPlayer, abovePlayer, objects, textureCache };
 }
 
 loadLevel('mapa.json');
@@ -241,7 +276,25 @@ function getRoomAt(map, tileX, tileY) {
 }
 ```
 
-## 7) Coordenadas útiles
+## 7) Objetos PNG libres
+
+Los objetos no pertenecen a ninguna capa de tiles ni se ajustan a la grilla:
+
+- `objects.catalog`: una entrada por PNG cargado en el editor (con `dataUrl`).
+- `objects.instances`: una entrada por colocación; `defId` indica qué PNG usar.
+- Las coordenadas `x`/`y` son píxeles del mundo (esquina superior izquierda del sprite).
+- Para profundidad 3/4, ordená jugador, NPCs y objetos por `y`.
+
+```js
+for (const def of map.objects.catalog) {
+  console.log(def.category, def.name, def.width, def.height);
+}
+for (const inst of map.objects.instances) {
+  console.log(inst.defId, inst.x, inst.y);
+}
+```
+
+## 8) Coordenadas útiles
 
 ```js
 const tileSize = map.tileSize;
@@ -259,7 +312,7 @@ const cx = tileX * tileSize + tileSize / 2;
 const cy = tileY * tileSize + tileSize / 2;
 ```
 
-## 8) Recomendaciones de rendimiento
+## 9) Recomendaciones de rendimiento
 
 - Para mapas chicos/medianos (como los del editor), sprites individuales están bien.
 - Para mapas grandes, usá `@pixi/tilemap` o un chunking propio.
@@ -267,11 +320,12 @@ const cy = tileY * tileSize + tileSize / 2;
 - No recrees todo el mapa cada frame; construí la escena una vez al cargar.
 - Si hay capas estáticas, podés usar `cacheAsTexture` (según tu versión/uso de Pixi).
 
-## 9) Notas específicas de este editor
+## 10) Notas específicas de este editor
 
 - El tileset se referencia por nombre (`tileset.image`). Asegurate de que la ruta sea válida desde tu juego.
 - `-1` significa celda vacía (no crear sprite).
 - `wall_top` viene marcada con `overPlayer: true`: dibujala después del jugador.
 - La pared trasera de las habitaciones ocupa 2 tiles de alto (fila superior en `wall_top`, inferior en `walls`); los bordes laterales/frontal son de 1 tile.
-- El JSON exportado **no** incluye la imagen de guía del editor ni la textura embebida del autoguardado.
+- El JSON exportado **no** incluye la imagen de guía del editor ni la textura embebida del autoguardado del tileset.
+- Los PNG de `objects.catalog` **sí** van embebidos como `dataUrl` en el JSON exportado.
 - El campo `autotile` es metadata del editor; el juego no lo necesita para renderizar.

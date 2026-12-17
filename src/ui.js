@@ -65,6 +65,7 @@ function initUI(editor) {
       this.refreshTilesetSelection();
       this.refreshLayers();
       this.refreshRooms();
+      this.refreshObjects();
       this.refreshAutotileRoles();
       this.refreshCollisionUI();
       this.refreshMapSizeInputs();
@@ -222,6 +223,41 @@ function initUI(editor) {
         list.appendChild(item);
       }
       this.refreshRoomProps();
+    },
+
+    refreshObjects() {
+      const wrap = document.getElementById('objects-list');
+      if (!wrap) return;
+      let html = '<div class="hint">Objetos del catálogo (clic para seleccionar):</div><div class="objects-list">';
+      for (const def of (editor.objects && editor.objects.catalog) || []) {
+        const sel = editor.selectedObjectCatalogId === def.id ? ' active' : '';
+        html += `<div class="obj-row${sel}" data-def-id="${def.id}">${escapeHtml(def.name)} <span class="meta">(${def.category || 'General'})</span> <button class="btn small danger" data-obj-del="${def.id}" title="Eliminar objeto">✕</button></div>`;
+      }
+      if (!((editor.objects && editor.objects.catalog) || []).length) html += '<div class="hint">Sin objetos cargados.</div>';
+      html += '</div><div class="hint">Instancias (clic para seleccionar):</div><div class="objects-list">';
+      for (const inst of (editor.objects && editor.objects.instances) || []) {
+        const def = editor.getObjectDef(inst.defId);
+        const name = def ? def.name : '(def eliminada)';
+        const sel = editor.selectedObjectInstanceId === inst.id ? ' active' : '';
+        html += `<div class="obj-row${sel}" data-inst-id="${inst.id}">${escapeHtml(name)} <span class="meta">(${inst.x}, ${inst.y})</span> <button class="btn small danger" data-objinst-del="${inst.id}" title="Eliminar instancia">✕</button></div>`;
+      }
+      if (!((editor.objects && editor.objects.instances) || []).length) html += '<div class="hint">Sin instancias.</div>';
+      html += '</div>';
+      wrap.innerHTML = html;
+      wrap.querySelectorAll('.obj-row').forEach(row => {
+        row.addEventListener('click', () => {
+          if (row.dataset.defId) editor.setObjectDefSelection(row.dataset.defId);
+          else if (row.dataset.instId) editor.setObjectInstanceSelection(row.dataset.instId);
+        });
+      });
+      wrap.querySelectorAll('[data-obj-del]').forEach(b => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        editor.removeObjectDef(b.dataset.objDel);
+      }));
+      wrap.querySelectorAll('[data-objinst-del]').forEach(b => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        editor.removeObjectInstance(b.dataset.objinstDel);
+      }));
     },
 
     selectRoom(id) {
@@ -421,11 +457,59 @@ function initUI(editor) {
   bindRoomFloorInput(editor);
   bindCollisionUI(editor, ui);
   bindReferenceUI(editor, ui);
+  bindObjectsUI(editor, ui);
   bindKeyboard(editor, ui);
   initBrushTool(editor);
   initRoomTool(editor);
 
   return ui;
+}
+
+function bindObjectsUI(editor, ui) {
+  const input = document.getElementById('input-objects');
+  if (input) input.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      const img = new Image();
+      img.onload = () => {
+        const categoryInput = document.getElementById('object-category');
+        const def = {
+          id: editor.nextObjectId(),
+          name: file.name.replace(/\.[^.]+$/, ''),
+          category: (categoryInput && categoryInput.value.trim()) || 'General',
+          dataUrl: dataUrl,
+          width: img.width,
+          height: img.height,
+        };
+        editor.addObjectDef(def);
+        editor.setTool('object');
+        editor.setStatus(`Objeto cargado: ${def.name}. Clic en el canvas para colocarlo.`);
+        ui.refreshObjects();
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+
+  // Placement: click on canvas with tool 'object' adds an instance of selected def
+  const canvas = editor.renderer && editor.renderer.app ? editor.renderer.app.canvas : null;
+  if (canvas) {
+    canvas.addEventListener('pointerdown', (e) => {
+      if (editor.currentTool !== 'object') return;
+      if (e.button !== 0) return;
+      const r = editor.renderer;
+      if (r && (r.isPanning || r.spaceDown)) return;
+      const def = editor.selectedObjectCatalogId ? editor.getObjectDef(editor.selectedObjectCatalogId) : null;
+      if (!def) { editor.setStatus('Seleccioná un objeto del catálogo.'); return; }
+      const w = editor.renderer.screenToWorld(e.clientX, e.clientY);
+      editor.addObjectInstanceAt(def.id, w.x, w.y);
+      editor.setStatus(`Objeto "${def.name}" colocado en (${Math.round(w.x)}, ${Math.round(w.y)}).`);
+    });
+  }
 }
 
 function bindToolbar(editor, ui) {
@@ -748,7 +832,7 @@ function bindKeyboard(editor, ui) {
       return;
     }
 
-    const keyMap = { b: 'brush', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', h: 'room', m: 'room-empty' };
+    const keyMap = { b: 'brush', e: 'eraser', r: 'rect', g: 'fill', i: 'eyedropper', h: 'room', m: 'room-empty', o: 'object' };
     const tool = keyMap[e.key.toLowerCase()];
     if (tool) { editor.setTool(tool); return; }
   });

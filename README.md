@@ -4,9 +4,9 @@ Editor web estático para crear interiores de edificios con tileset pixel art (3
 
 ## Cómo ejecutar
 
-Como usa módulos ES (`<script type="module">`), debes abrirlo con un servidor local (no con doble clic en `index.html`).
+Abrí `index.html` con doble clic. El proyecto es estático, usa scripts clásicos y carga PixiJS v8 desde CDN (necesitás conexión la primera vez; no hay build ni servidor obligatorio).
 
-Opciones rápidas:
+Opcionalmente también podés servirlo:
 
 - **VS Code / Cursor**: extensión "Live Server" → abrir `index.html`.
 - **Python** (si está instalado):
@@ -30,9 +30,12 @@ Opciones rápidas:
    - **Relleno (G)**: bucket fill.
    - **Cuentagotas (I / clic derecho / Alt+clic)**: toma un tile del mapa.
    - **Habitación (H)**: arrastra un rectángulo para crear una habitación.
-4. Configura el mapeo de autotile (panel "Autotile / Paredes"): selecciona un rol y haz clic en el tileset para asignarle un tile. Luego crea habitaciones.
-5. Ajusta capas (visibilidad, bloqueo, opacidad, orden).
-6. Exporta a JSON.
+   - **Habitación vacía (M)**: crea solo metadata, sin pintar tiles.
+   - **Objeto (O)**: coloca la instancia del PNG seleccionado donde hagas clic (sin snap a grilla).
+4. Para objetos: escribe una **categoría**, carga un PNG en el panel "Objetos", selecciónalo y usá la herramienta Objeto. Podés colocar muchas instancias del mismo PNG; cada una se elimina desde la lista de instancias.
+5. Configura el mapeo de autotile (panel "Autotile / Paredes"): selecciona un rol y haz clic en el tileset para asignarle un tile. Luego crea habitaciones.
+6. Ajusta capas (visibilidad, bloqueo, opacidad, orden).
+7. Exporta a JSON.
 
 ## Controles
 
@@ -41,19 +44,20 @@ Opciones rápidas:
 - Clic derecho o Alt+clic: cuentagotas
 - `Ctrl+Z`: deshacer
 - `Ctrl+Y` o `Ctrl+Shift+Z`: rehacer
-- `B/E/R/G/I/H`: cambiar herramienta
+- `B/E/R/G/I/H/M/O`: cambiar herramienta
 
 ## Guardado automático
 
 El editor guarda automáticamente en `localStorage`:
 
-- el mapa completo (capas, habitaciones, colisión, autotile),
+- el mapa completo (capas, habitaciones, colisión, autotile, objetos),
 - **la textura del tileset embebida** como data URL (para que no haya que volver a cargarla al reiniciar),
+- **los PNG de objetos embebidos** como data URL (catálogo + instancias),
 - el preset seleccionado, el tile de suelo, la herramienta activa y los toggles de grilla/IDs.
 
 Al abrir de nuevo, todo se restaura. Si la imagen es muy grande y supera la cuota de `localStorage`, se guarda la configuración pero no la textura (habrá que volver a cargarla).
 
-El JSON exportado para el juego **no** incluye la textura embebida, solo la referencia `tileset.image`.
+El JSON exportado para el juego no incluye la textura embebida del tileset (solo `tileset.image`), pero **sí incluye los PNG de `objects.catalog` como data URL** para poder dibujarlos directamente.
 
 ## Formato JSON (resumen)
 
@@ -69,8 +73,17 @@ El JSON exportado para el juego **no** incluye la textura embebida, solo la refe
       "data": [0, 0, -1, ...] }
   ],
   "rooms": [
-    { "id": "room_1", "name": "Cocina", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 12 }
+    { "id": "room_1", "name": "Cocina", "x": 2, "y": 3, "w": 8, "h": 6, "floorTile": 12, "type": "aula" }
   ],
+  "objects": {
+    "catalog": [
+      { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
+    ],
+    "instances": [
+      { "id": "objinst_1", "defId": "obj_1", "x": 100, "y": 51 },
+      { "id": "objinst_2", "defId": "obj_1", "x": 141, "y": 90 }
+    ]
+  },
   "collision": {
     "blockedLayers": ["walls", "wall_front"],
     "blockedTiles": [],
@@ -84,6 +97,8 @@ El JSON exportado para el juego **no** incluye la textura embebida, solo la refe
 - `-1` = celda vacía.
 - Índice de tile: `id = row * columns + col`.
 - Coordenadas de tile en la imagen: `sx = (id % columns) * 32`, `sy = Math.floor(id / columns) * 32`.
+- `objects.catalog`: definiciones de PNG (`dataUrl`, `width`, `height`, `category`).
+- `objects.instances`: posiciones en **píxeles del mundo** (`x`, `y`), sin alinear a la grilla. Varias instancias pueden compartir el mismo `defId`.
 
 ## Cargar en PixiJS (ejemplo)
 
@@ -121,6 +136,25 @@ for (const layer of map.layers) {
   }
   app.stage.addChild(c);
 }
+
+// Objetos libres (PNG embebido): una textura por definición, un sprite por instancia
+const objectTextures = new Map();
+for (const def of map.objects?.catalog || []) {
+  objectTextures.set(def.id, await Assets.load(def.dataUrl));
+}
+const objectsContainer = new Container();
+for (const inst of map.objects?.instances || []) {
+  const def = (map.objects.catalog || []).find(o => o.id === inst.defId);
+  const tex = objectTextures.get(inst.defId);
+  if (!def || !tex) continue;
+  const sprite = new Sprite(tex);
+  sprite.x = inst.x;
+  sprite.y = inst.y;
+  sprite.width = def.width || tex.width;
+  sprite.height = def.height || tex.height;
+  objectsContainer.addChild(sprite);
+}
+app.stage.addChild(objectsContainer); // o insertalo según profundidad (y)
 ```
 
 ## Notas 3/4 Top-Down
@@ -130,4 +164,5 @@ for (const layer of map.layers) {
 - Los bordes superior/laterales usan 1 tile (capas `walls` / `wall_top`).
 - El mapeo de piezas es configurable para adaptarse a cualquier tileset/esquema.
 - La capa `wall_top` se marca con `overPlayer: true` para que tu juego la dibuje por encima del personaje.
+- Los objetos no usan capas ni grilla: ubicalos por `y` junto a jugadores/NPCs si querés profundidad 3/4.
 - La colisión se exporta como `collision.map` (0/1) según capas/tiles configurados.

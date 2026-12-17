@@ -15,6 +15,34 @@ function readUIState() {
   };
 }
 
+function serializeObjects(editor) {
+  const src = editor.objects || {};
+  const catalog = (Array.isArray(src.catalog) ? src.catalog : []).map(o => ({
+    id: String(o.id || ''),
+    name: String(o.name || 'Objeto'),
+    category: String(o.category || 'General'),
+    dataUrl: o.dataUrl || null,
+    width: Number(o.width) || 0,
+    height: Number(o.height) || 0,
+  }));
+  const instances = (Array.isArray(src.instances) ? src.instances : []).map(it => ({
+    id: String(it.id || ''),
+    defId: String(it.defId || ''),
+    x: Number(it.x) || 0,
+    y: Number(it.y) || 0,
+  }));
+  return { catalog, instances };
+}
+
+function objectIdSeq(items, prefix) {
+  let max = 0;
+  for (const item of items) {
+    const m = String(item.id || '').match(/(\d+)$/);
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return max + 1;
+}
+
 function buildExportData(editor, includeRuntime = false) {
   const collision = buildCollision(editor);
   const data = {
@@ -40,6 +68,7 @@ function buildExportData(editor, includeRuntime = false) {
       data: Array.from(l.data),
     })),
     rooms: editor.rooms.map(r => ({ ...r })),
+    objects: serializeObjects(editor),
     collision: {
       blockedLayers: [...editor.collision.blockedLayers],
       blockedTiles: [...editor.collision.blockedTiles],
@@ -251,6 +280,34 @@ function applyImportedData(editor, data, opts = {}) {
     if (m) maxId = Math.max(maxId, parseInt(m[1], 10));
   }
   editor._roomIdSeq = maxId + 1;
+
+  // objects (defs con PNG embebido + instancias libres en píxeles del mundo)
+  const rawObjects = data.objects && typeof data.objects === 'object' ? data.objects : {};
+  const catalog = (Array.isArray(rawObjects.catalog) ? rawObjects.catalog : [])
+    .filter(o => o && typeof o === 'object' && o.dataUrl)
+    .map(o => ({
+      id: String(o.id || ''),
+      name: String(o.name || 'Objeto'),
+      category: String(o.category || 'General'),
+      dataUrl: String(o.dataUrl),
+      width: Number(o.width) || 0,
+      height: Number(o.height) || 0,
+    }));
+  const validDefIds = new Set(catalog.map(o => o.id));
+  const instances = (Array.isArray(rawObjects.instances) ? rawObjects.instances : [])
+    .filter(it => it && validDefIds.has(String(it.defId || '')))
+    .map(it => ({
+      id: String(it.id || ''),
+      defId: String(it.defId),
+      x: Number(it.x) || 0,
+      y: Number(it.y) || 0,
+    }));
+  editor.objects = { catalog, instances };
+  editor.selectedObjectCatalogId = catalog.length ? catalog[0].id : null;
+  editor.selectedObjectInstanceId = null;
+  editor._objectIdSeq = objectIdSeq(catalog, 'obj_');
+  editor._objectInstSeq = objectIdSeq(instances, 'objinst_');
+  if (editor.renderer && editor.renderer.clearObjectTextureCache) editor.renderer.clearObjectTextureCache();
 
   // collision
   if (data.collision) {

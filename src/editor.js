@@ -21,6 +21,9 @@ function createEditor() {
     selectedTile: 0,
     roomFloorTile: 0,
     currentTool: 'brush',
+    objects: { catalog: [], instances: [] },
+    selectedObjectCatalogId: null,
+    selectedObjectInstanceId: null,
     tileset: {
       image: null,      // HTMLImageElement
       name: 'tileset.png',
@@ -56,6 +59,8 @@ function createEditor() {
     showRooms: true,
     _listeners: new Set(),
     _roomIdSeq: 1,
+    _objectIdSeq: 1,
+    _objectInstSeq: 1,
 
     // ---- events ----
     on(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); },
@@ -69,9 +74,15 @@ function createEditor() {
       if (!preserve || old.layers.length === 0) {
         this.layers = DEFAULT_LAYERS.map(def => this._makeLayer(def));
         this.rooms = [];
+        this.objects = { catalog: [], instances: [] };
+        this.selectedObjectCatalogId = null;
+        this.selectedObjectInstanceId = null;
         this.activeLayerIndex = 0;
         this.history.clear();
         this._roomIdSeq = 1;
+        this._objectIdSeq = 1;
+        this._objectInstSeq = 1;
+        if (this.renderer && this.renderer.clearObjectTextureCache) this.renderer.clearObjectTextureCache();
       } else {
         this.layers = old.layers.map(layer => ({
           ...layer,
@@ -243,6 +254,67 @@ function createEditor() {
       }
     },
     getRoom(id) { return this.rooms.find(r => r.id === id) || null; },
+
+    // ---- objects ----
+    nextObjectId() { return 'obj_' + (this._objectIdSeq++); },
+    nextObjectInstanceId() { return 'objinst_' + (this._objectInstSeq++); },
+    getObjectDef(id) { return (this.objects.catalog || []).find(o => o.id === id) || null; },
+    getObjectInstance(id) { return (this.objects.instances || []).find(o => o.id === id) || null; },
+    setObjectDefSelection(id) { this.selectedObjectCatalogId = id; if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects(); },
+    setObjectInstanceSelection(id) { this.selectedObjectInstanceId = id; if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects(); },
+    addObjectDef(def) {
+      this.objects.catalog.push(def);
+      if (!this.selectedObjectCatalogId) this.selectedObjectCatalogId = def.id;
+      this.markDirty();
+      this.refreshAll();
+      return def;
+    },
+    removeObjectDef(id) {
+      const i = this.objects.catalog.findIndex(o => o.id === id);
+      if (i < 0) return;
+      const def = this.objects.catalog[i];
+      const removedInstances = this.objects.instances.filter(it => it.defId === id);
+      const doApply = () => {
+        this.objects.catalog = this.objects.catalog.filter(o => o.id !== id);
+        this.objects.instances = this.objects.instances.filter(it => it.defId !== id);
+        if (this.selectedObjectCatalogId === id) this.selectedObjectCatalogId = this.objects.catalog[0] ? this.objects.catalog[0].id : null;
+        if (this.selectedObjectInstanceId && !this.getObjectInstance(this.selectedObjectInstanceId)) this.selectedObjectInstanceId = null;
+      };
+      const undoApply = () => {
+        if (!this.objects.catalog.find(o => o.id === id)) this.objects.catalog.splice(Math.min(i, this.objects.catalog.length), 0, def);
+        for (const inst of removedInstances) {
+          if (!this.objects.instances.find(it => it.id === inst.id)) this.objects.instances.push(inst);
+        }
+        this.selectedObjectCatalogId = id;
+      };
+      doApply();
+      this.history.push({ type: 'object-def-delete', do: doApply, undo: undoApply });
+      this.markDirty();
+      this.refreshAll();
+    },
+    addObjectInstanceAt(defId, x, y) {
+      const def = this.getObjectDef(defId);
+      if (!def) return null;
+      const inst = { id: this.nextObjectInstanceId(), defId: defId, x: Math.round(x), y: Math.round(y) };
+      const doApply = () => { if (!this.objects.instances.find(i => i.id === inst.id)) this.objects.instances.push(inst); };
+      const undoApply = () => { const i = this.objects.instances.findIndex(i => i.id === inst.id); if (i >= 0) this.objects.instances.splice(i, 1); };
+      doApply();
+      this.history.push({ type: 'object-instance', do: doApply, undo: undoApply });
+      this.markDirty();
+      this.refreshAll();
+      return inst;
+    },
+    removeObjectInstance(id) {
+      const inst = this.getObjectInstance(id);
+      if (!inst) return;
+      const old = inst;
+      const doApply = () => { this.objects.instances = this.objects.instances.filter(i => i.id !== id); };
+      const undoApply = () => { if (!this.objects.instances.find(i => i.id === id)) this.objects.instances.push(old); };
+      doApply();
+      this.history.push({ type: 'object-instance', do: doApply, undo: undoApply });
+      this.markDirty();
+      this.refreshAll();
+    },
 
     // ---- reference image (guía, no se exporta) ----
     setReferenceImage(img, name, dataUrl = null) {

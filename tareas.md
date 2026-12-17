@@ -151,6 +151,19 @@
 - [x] Ambas opciones son deshacibles/rehacibles con Ctrl+Z / Ctrl+Y
 - [x] Verificado con Chrome headless: borrar solo conserva tiles, borrar todo limpia la grilla, undo restaura en ambos casos
 
+## Objetos PNG libres
+- [x] Herramienta "Objeto" (O) y botón de carga PNG en el panel de objetos
+- [x] Campo "Categoría" aplicado al definir el objeto (default `General`)
+- [x] Catálogo de definiciones (`id`, `name`, `category`, `dataUrl`, `width`, `height`)
+- [x] Colocación clickeando el canvas, sin snap a grilla (posición en píxeles del mundo, redondeada)
+- [x] Múltiples instancias del mismo `defId` en posiciones distintas
+- [x] Lista de instancias con selección y eliminación (también deshacible/rehacible)
+- [x] Render en Pixi con textura cacheada por definición y un sprite por instancia
+- [x] Export/import en `objects.catalog` e `objects.instances`, con PNG embebido en `dataUrl`
+- [x] Persistencia en autoguardado (catálogo + instancias + data URLs)
+- [x] Recuperación de secuencias de IDs al importar para no repetir `obj_N` / `objinst_N`
+- [x] Verificado con Chrome headless: carga por input de archivo con categoría, 2 instancias por clic en canvas, sprites dibujados, export con 2 instancias y data URL, undo/redo, reimport y restauración desde `localStorage`
+
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
 - [x] Configurar remote `origin` → `https://github.com/franquinator/LevelCreator.git`
@@ -161,6 +174,7 @@
 - [x] `index.html`: cargar PixiJS v8 UMD (`pixi.min.js`) + scripts en orden de dependencias (sin `type="module"`).
 - [x] Fix `SyntaxError: Identifier 'PIXI' has already been declared`: usar alias `pixi = window.PIXI` (UMD ya define `PIXI` global) y llamar `window.createRenderer(...)` desde `main.js`.
 - [x] Debug con Chrome headless: verificado flujo completo (seleccionar tile → crear habitación → suelo interior → aplicar cambios en habitación existente). Fix: preview de suelo, veto de tiles transparentes como suelo y clamp de valores -1/NaN.
+- [x] Documentación actualizada para objetos libres: `README.md` (incluye corrección de ejecución por doble clic / `file://`) y `GUIA_PIXIJS.md` (sección `objects`).
 
 ## Notas / pendientes siguientes
 - [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).
