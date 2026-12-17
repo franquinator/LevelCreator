@@ -33,6 +33,7 @@ Opcionalmente también podés servirlo:
    - **Habitación vacía (M)**: crea solo metadata, sin pintar tiles.
    - **Objeto (O)**: clic en vacío coloca una instancia; clic sobre un objeto lo selecciona y arrastrándolo lo movés.
 4. Para objetos: escribe una **categoría**, carga un PNG en el panel "Objetos" y selecciónalo. Podés colocar muchas instancias del mismo PNG, arrastrarlas y editar sus datos (posición, escala, rotación, opacidad y Z) en el panel. Activá **Snap a grilla** si querés que colocación/arrastre se ajusten a tiles; `Alt` lo ignora momentáneamente.
+5. Para la colisión: en la definición seleccionada activá **Activar colisión** y ajustá X/Y/Ancho/Alto (o **Ajustar a imagen**). Es **una sola caja por objeto del catálogo** y la heredan todas sus instancias. El checkbox **Ver cajas de colisión** muestra/oculta la vista previa en el canvas.
 5. Configura el mapeo de autotile (panel "Autotile / Paredes"): selecciona un rol y haz clic en el tileset para asignarle un tile. Luego crea habitaciones.
 6. Ajusta capas (visibilidad, bloqueo, opacidad, orden).
 7. Exporta a JSON.
@@ -80,7 +81,15 @@ El JSON exportado para el juego no incluye la textura embebida del tileset (solo
   "objects": {
     "snapToGrid": true,
     "catalog": [
-      { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
+      {
+        "id": "obj_1",
+        "name": "silla",
+        "category": "Muebles",
+        "dataUrl": "data:image/png;base64,...",
+        "width": 16,
+        "height": 24,
+        "collisionBox": { "enabled": true, "x": 3, "y": 6, "w": 10, "h": 12 }
+      }
     ],
     "instances": [
       { "id": "objinst_1", "defId": "obj_1", "x": 96, "y": 64, "scale": 1.5, "rotation": 90, "opacity": 0.5, "zIndex": 64 },
@@ -101,7 +110,7 @@ El JSON exportado para el juego no incluye la textura embebida del tileset (solo
 - Índice de tile: `id = row * columns + col`.
 - Coordenadas de tile en la imagen: `sx = (id % columns) * 32`, `sy = Math.floor(id / columns) * 32`.
 - `objects.snapToGrid`: preferencia del editor; al colocar/arrastrar ajusta a múltiplos de `tileSize` (`Alt` lo bypassea).
-- `objects.catalog`: definiciones de PNG (`dataUrl`, `name`, `category`, `width`, `height`).
+- `objects.catalog`: definiciones de PNG (`dataUrl`, `name`, `category`, `width`, `height`) y **una** `collisionBox` por definición (`enabled`, `x`, `y`, `w`, `h` en píxeles locales del PNG). Todas las instancias usan esa misma caja, transformada por su `scale`/`rotation`.
 - `objects.instances`: posiciones en **píxeles del mundo** (`x`, `y`), sin alinear a la grilla salvo que actives snap. Varias instancias pueden compartir el mismo `defId`.
 - Cada instancia admite `scale`, `rotation` (grados), `opacity` (0-1) y `zIndex` (profundidad 3/4; por defecto `y`).
 
@@ -175,4 +184,4 @@ app.stage.addChild(objectsContainer); // o insertalo según profundidad (y)
 - El mapeo de piezas es configurable para adaptarse a cualquier tileset/esquema.
 - La capa `wall_top` se marca con `overPlayer: true` para que tu juego la dibuje por encima del personaje.
 - Los objetos no usan capas ni grilla: ubicalos por `y` junto a jugadores/NPCs si querés profundidad 3/4.
-- La colisión se exporta como `collision.map` (0/1) según capas/tiles configurados.
+- La colisión de tiles se exporta como `collision.map` (0/1); la colisión de objetos va en `objects.catalog[].collisionBox` (una caja por definición).

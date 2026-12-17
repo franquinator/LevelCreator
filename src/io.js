@@ -11,6 +11,7 @@ function readUIState() {
     showRooms: checked('chk-rooms'),
     refLockAspect: checked('ref-lock-aspect'),
     objectSnap: checked('object-snap'),
+    showObjectCollision: checked('object-collision-visible'),
     tool: (document.querySelector('.tool-btn.active') || {}).dataset?.tool || 'brush',
     selectedTile: null,
   };
@@ -25,6 +26,7 @@ function serializeObjects(editor) {
     dataUrl: o.dataUrl || null,
     width: Number(o.width) || 0,
     height: Number(o.height) || 0,
+    collisionBox: editor.normalizeCollisionBox ? editor.normalizeCollisionBox(o) : (o.collisionBox || null),
   }));
   const instances = (Array.isArray(src.instances) ? src.instances : []).map(it => ({
     id: String(it.id || ''),
@@ -290,14 +292,18 @@ function applyImportedData(editor, data, opts = {}) {
   const rawObjects = data.objects && typeof data.objects === 'object' ? data.objects : {};
   const catalog = (Array.isArray(rawObjects.catalog) ? rawObjects.catalog : [])
     .filter(o => o && typeof o === 'object' && o.dataUrl)
-    .map(o => ({
-      id: String(o.id || ''),
-      name: String(o.name || 'Objeto'),
-      category: String(o.category || 'General'),
-      dataUrl: String(o.dataUrl),
-      width: Number(o.width) || 0,
-      height: Number(o.height) || 0,
-    }));
+    .map(o => {
+      const def = {
+        id: String(o.id || ''),
+        name: String(o.name || 'Objeto'),
+        category: String(o.category || 'General'),
+        dataUrl: String(o.dataUrl),
+        width: Number(o.width) || 0,
+        height: Number(o.height) || 0,
+      };
+      def.collisionBox = editor.normalizeCollisionBox ? editor.normalizeCollisionBox(o) : (o.collisionBox || null);
+      return def;
+    });
   const validDefIds = new Set(catalog.map(o => o.id));
   const instances = (Array.isArray(rawObjects.instances) ? rawObjects.instances : [])
     .filter(it => it && validDefIds.has(String(it.defId || '')))
@@ -371,6 +377,7 @@ function restoreUIState(ui) {
   setChecked('chk-rooms', ui.showRooms);
   setChecked('ref-lock-aspect', ui.refLockAspect !== false);
   setChecked('object-snap', !!ui.objectSnap);
+  setChecked('object-collision-visible', ui.showObjectCollision !== false);
   if (ui.tool) {
     document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === ui.tool));
   }
@@ -397,6 +404,7 @@ function loadAutosave(editor) {
         if (typeof data.uiState.showGrid === 'boolean') editor.showGrid = data.uiState.showGrid;
         if (typeof data.uiState.showRooms === 'boolean') editor.showRooms = data.uiState.showRooms;
         if (typeof data.uiState.objectSnap === 'boolean') editor.objectSnap = data.uiState.objectSnap;
+        if (typeof data.uiState.showObjectCollision === 'boolean') editor.showObjectCollision = data.uiState.showObjectCollision;
         if (typeof data.uiState.tool === 'string') editor.currentTool = data.uiState.tool;
       }
       if (data.autotile && typeof data.autotile.preset === 'string' && !data.uiState) {

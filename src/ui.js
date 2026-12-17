@@ -261,6 +261,8 @@ function initUI(editor) {
 
       const snap = document.getElementById('object-snap');
       if (snap) snap.checked = !!editor.objectSnap;
+      const colVis = document.getElementById('object-collision-visible');
+      if (colVis) colVis.checked = !!editor.showObjectCollision;
       this.refreshObjectProps();
     },
 
@@ -269,6 +271,7 @@ function initUI(editor) {
       if (!wrap) return;
       const def = editor.getObjectDef(editor.selectedObjectCatalogId);
       const inst = editor.getObjectInstance(editor.selectedObjectInstanceId);
+      const box = def && editor.normalizeCollisionBox ? editor.normalizeCollisionBox(def) : null;
       if (!def && !inst) {
         wrap.innerHTML = '<div class="hint">Seleccioná un objeto o una instancia para editar sus datos.</div>';
         return;
@@ -287,6 +290,18 @@ function initUI(editor) {
           <div class="row">
             <label class="btn small file-btn">Reemplazar PNG<input type="file" id="input-object-replace" accept="image/png" hidden /></label>
           </div>
+          <div class="section-title">Caja de colisión (una por definición)</div>
+          <label class="inline-check"><input type="checkbox" id="obj-collision-enabled" ${box.enabled ? 'checked' : ''} /> Activar colisión</label>
+          <div class="row">
+            <label>X <input type="number" id="obj-col-x" value="${box.x}" min="0" step="1" /></label>
+            <label>Y <input type="number" id="obj-col-y" value="${box.y}" min="0" step="1" /></label>
+          </div>
+          <div class="row">
+            <label>Ancho <input type="number" id="obj-col-w" value="${box.w}" min="1" step="1" /></label>
+            <label>Alto <input type="number" id="obj-col-h" value="${box.h}" min="1" step="1" /></label>
+          </div>
+          <button class="btn small" id="obj-col-fit" type="button">Ajustar a imagen</button>
+          <div class="hint small">Coordenadas en píxeles locales del PNG (imagen ${def.width || 0}x${def.height || 0}). Afecta a todas las instancias.</div>
         `;
       }
       if (inst) {
@@ -323,6 +338,38 @@ function initUI(editor) {
       bindDefText('obj-edit-category', 'category');
       bindDefNum('obj-edit-w', 'width');
       bindDefNum('obj-edit-h', 'height');
+
+      if (def && box) {
+        const currentBox = () => editor.normalizeCollisionBox(def);
+        const colEnabled = document.getElementById('obj-collision-enabled');
+        if (colEnabled) colEnabled.addEventListener('change', () => {
+          editor.setObjectCollisionBox(def.id, { ...currentBox(), enabled: colEnabled.checked });
+        });
+        const bindColNum = (id, key, min) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('change', () => {
+            const v = parseInt(el.value, 10);
+            if (!Number.isFinite(v)) return;
+            editor.setObjectCollisionBox(def.id, { ...currentBox(), [key]: Math.max(min, v) });
+          });
+        };
+        bindColNum('obj-col-x', 'x', 0);
+        bindColNum('obj-col-y', 'y', 0);
+        bindColNum('obj-col-w', 'w', 1);
+        bindColNum('obj-col-h', 'h', 1);
+        const fit = document.getElementById('obj-col-fit');
+        if (fit) fit.addEventListener('click', () => {
+          editor.setObjectCollisionBox(def.id, {
+            enabled: currentBox().enabled,
+            x: 0,
+            y: 0,
+            w: def.width || 0,
+            h: def.height || 0,
+          });
+          editor.setStatus('Caja de colisión ajustada a la imagen.');
+        });
+      }
 
       const bindInstNum = (id, key, parse) => {
         const el = document.getElementById(id);
@@ -597,6 +644,9 @@ function bindObjectsUI(editor, ui) {
 
   const snap = document.getElementById('object-snap');
   if (snap) snap.addEventListener('change', (e) => editor.setObjectSnap(e.target.checked));
+
+  const colVis = document.getElementById('object-collision-visible');
+  if (colVis) colVis.addEventListener('change', (e) => editor.setObjectCollisionVisible(e.target.checked));
 }
 
 function bindToolbar(editor, ui) {

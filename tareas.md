@@ -161,6 +161,10 @@
 - [x] Outline de selección para ver qué instancia está activa
 - [x] Edición de definición: nombre, categoría, ancho/alto y "Reemplazar PNG" (con undo/redo)
 - [x] Edición de instancia: X/Y, escala, rotación, opacidad y Z (con undo/redo)
+- [x] **Una** caja de colisión por definición del catálogo (`enabled`, `x`, `y`, `w`, `h` en píxeles locales), heredada por todas sus instancias
+- [x] UI de colisión: checkbox Activar, X/Y/Ancho/Alto, botón "Ajustar a imagen" y toggle "Ver cajas de colisión" (con undo/redo en la edición)
+- [x] Vista previa en canvas de la caja transformada por `scale`/`rotation` de cada instancia
+- [x] Export/import de `collisionBox` y compatibilidad con JSON anterior (sin el campo queda desactivada a imagen completa)
 - [x] Modo **Snap a grilla** para colocar/arrastrar (múltiplos de `tileSize`), con `Alt` para ignorarlo
 - [x] Lista de instancias con selección y eliminación (también deshacible/rehacible)
 - [x] Render en Pixi con textura cacheada por definición, sprite por instancia y orden por `zIndex`/`y`
@@ -169,6 +173,7 @@
 - [x] Recuperación de secuencias de IDs al importar para no repetir `obj_N` / `objinst_N`
 - [x] Verificado con Chrome headless: carga por input de archivo con categoría, 2 instancias por clic en canvas, sprites dibujados, export con 2 instancias y data URL, undo/redo, reimport y restauración desde `localStorage`
 - [x] Verificado con Chrome headless: snap (100,50) → (96,64), arrastre con snap → (192,128) y undo/redo, `Alt` bypassea snap, edición de definición/instancia desde inputs, export/import de `scale`/`rotation`/`opacity`/`zIndex`/`snapToGrid` y restauración desde autosave
+- [x] Verificado con Chrome headless: caja editada desde inputs `(4,5,10,8)`, compartida por 2 instancias, undo/redo, overlay activado/desactivado, rotación 45°, export/import, JSON antiguo sin `collisionBox`, clamp a límites de imagen y restauración desde autosave
 
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
@@ -182,6 +187,7 @@
 - [x] Debug con Chrome headless: verificado flujo completo (seleccionar tile → crear habitación → suelo interior → aplicar cambios en habitación existente). Fix: preview de suelo, veto de tiles transparentes como suelo y clamp de valores -1/NaN.
 - [x] Documentación actualizada para objetos libres: `README.md` (incluye corrección de ejecución por doble clic / `file://`) y `GUIA_PIXIJS.md` (sección `objects`).
 - [x] `src/tools/object.js` separa hit-test, colocación y arrastre de instancias; `ui.js` muestra propiedades editables de definición/instancia.
+- [x] Implementada vista previa de colisión con overlay y caja única por definición de objeto (`editor.js`, `renderer.js`, `ui.js`, `io.js`).
 
 ## Notas / pendientes siguientes
 - [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).
@@ -189,5 +195,4 @@
 - [ ] Mover/redimensionar habitación con drag directo en el canvas (hoy se edita por formulario).
 - [ ] Exportar/importar preset de autotile como archivo separado.
 - [ ] Opción de empaquetar proyecto (mapa + referencia de tileset).
-- [ ] Vista previa de colisión en el editor (overlay).
 - [ ] Ajustar mapeo específico según el tileset real del usuario (cuando lo cargue).

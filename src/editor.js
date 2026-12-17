@@ -58,6 +58,7 @@ function createEditor() {
     linkedFileName: null,
     showGrid: true,
     showRooms: true,
+    showObjectCollision: true,
     _listeners: new Set(),
     _roomIdSeq: 1,
     _objectIdSeq: 1,
@@ -271,6 +272,44 @@ function createEditor() {
       const ts = this.tileSize;
       return { x: Math.round(x / ts) * ts, y: Math.round(y / ts) * ts };
     },
+
+    // Una sola caja por definición, en píxeles locales del PNG.
+    normalizeCollisionBox(def) {
+      const iw = Math.max(0, Math.round(Number(def?.width) || 0));
+      const ih = Math.max(0, Math.round(Number(def?.height) || 0));
+      const raw = def && def.collisionBox && typeof def.collisionBox === 'object' ? def.collisionBox : null;
+      const toInt = (v, fallback) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.round(n) : fallback;
+      };
+      const enabled = !!(raw && raw.enabled);
+      if (!raw || !iw || !ih) return { enabled, x: 0, y: 0, w: iw, h: ih };
+      const x = Math.min(Math.max(toInt(raw.x, 0), 0), iw - 1);
+      const y = Math.min(Math.max(toInt(raw.y, 0), 0), ih - 1);
+      const w = Math.min(Math.max(toInt(raw.w, iw - x), 1), iw - x);
+      const h = Math.min(Math.max(toInt(raw.h, ih - y), 1), ih - y);
+      return { enabled, x, y, w, h };
+    },
+    getObjectCollisionBox(defId) {
+      const def = this.getObjectDef(defId);
+      return def ? this.normalizeCollisionBox(def) : null;
+    },
+    setObjectCollisionBox(defId, box) {
+      const def = this.getObjectDef(defId);
+      if (!def) return;
+      const merged = {
+        ...def,
+        collisionBox: { ...(def.collisionBox || {}), ...(box || {}) },
+      };
+      this.updateObjectDef(defId, { collisionBox: this.normalizeCollisionBox(merged) });
+    },
+    setObjectCollisionVisible(enabled) {
+      this.showObjectCollision = !!enabled;
+      if (this.renderer && this.renderer.renderObjectInstances) this.renderer.renderObjectInstances();
+      if (this.ui && this.ui.refreshObjects) this.ui.refreshObjects();
+      this.setStatus(this.showObjectCollision ? 'Colisión de objetos visible.' : 'Colisión de objetos oculta.');
+    },
+
     setObjectDefSelection(id) {
       this.selectedObjectCatalogId = id;
       this.selectedObjectInstanceId = null;
@@ -341,12 +380,18 @@ function createEditor() {
     updateObjectDef(id, patch, opts = {}) {
       const def = this.getObjectDef(id);
       if (!def) return;
-      const keys = Object.keys(patch).filter(k => JSON.stringify(def[k]) !== JSON.stringify(patch[k]));
+      const changes = { ...patch };
+      if (Object.prototype.hasOwnProperty.call(changes, 'width') ||
+          Object.prototype.hasOwnProperty.call(changes, 'height') ||
+          Object.prototype.hasOwnProperty.call(changes, 'collisionBox')) {
+        changes.collisionBox = this.normalizeCollisionBox({ ...def, ...changes });
+      }
+      const keys = Object.keys(changes).filter(k => JSON.stringify(def[k]) !== JSON.stringify(changes[k]));
       if (!keys.length) return;
       const before = {};
       for (const k of keys) before[k] = def[k];
       const after = {};
-      for (const k of keys) after[k] = patch[k];
+      for (const k of keys) after[k] = changes[k];
       const apply = (values) => {
         Object.assign(def, values);
         if (values.dataUrl !== undefined && this.renderer && this.renderer.clearObjectTextureCache) {

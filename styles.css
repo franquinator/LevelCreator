@@ -172,6 +172,9 @@ select { padding: 5px; }
 .object-props label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; }
 .object-props .row { display: flex; gap: 6px; }
 .object-props .row label { flex: 1; }
+.object-props .inline-check { flex-direction: row; align-items: center; gap: 6px; }
+.object-props .section-title { color: var(--text); font-weight: 600; margin-top: 4px; }
+.object-props button { align-self: flex-start; }
 .object-props input[type="number"] { width: 100%; }
 
 /* Status bar */

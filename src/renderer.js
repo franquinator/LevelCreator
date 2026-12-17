@@ -28,6 +28,7 @@ async function createRenderer(editor) {
   const overlayGfx = new pixi.Graphics(); // hover / placement preview
   const objectContainer = new pixi.Container(); // free objects (not grid-anchored)
   objectContainer.sortableChildren = true;
+  const objectCollisionGfx = new pixi.Graphics();
   const objectSelectionGfx = new pixi.Graphics();
 
   world.addChild(referenceContainer);
@@ -37,6 +38,7 @@ async function createRenderer(editor) {
   world.addChild(roomLabels);
   world.addChild(overlayGfx);
   world.addChild(objectContainer);
+  world.addChild(objectCollisionGfx);
   world.addChild(objectSelectionGfx);
 
   const layerContainers = new Map(); // layerName -> Container
@@ -262,6 +264,7 @@ async function createRenderer(editor) {
 
   function clearObjectTextureCache() {
     objectContainer.removeChildren();
+    objectCollisionGfx.clear();
     objectSelectionGfx.clear();
     objectTextures.clear();
     objectImages.clear();
@@ -299,6 +302,26 @@ async function createRenderer(editor) {
     };
   }
 
+  function transformObjectRect(inst, x, y, w, h) {
+    const scale = Number.isFinite(inst.scale) ? inst.scale : 1;
+    const angle = ((inst.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const lx = x * scale;
+    const ly = y * scale;
+    const lw = w * scale;
+    const lh = h * scale;
+    return [[lx, ly], [lx + lw, ly], [lx + lw, ly + lh], [lx, ly + lh]]
+      .map(([px, py]) => ({
+        x: (inst.x || 0) + px * cos - py * sin,
+        y: (inst.y || 0) + px * sin + py * cos,
+      }));
+  }
+
+  function flatPoints(points) {
+    return points.flatMap(p => [p.x, p.y]);
+  }
+
   function hitTestObject(wx, wy) {
     const instances = (editor.objects && editor.objects.instances) || [];
     for (let i = instances.length - 1; i >= 0; i--) {
@@ -324,21 +347,42 @@ async function createRenderer(editor) {
     if (!inst) return;
     const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
     if (!def) return;
-    const b = objectBounds(inst, def);
-    const pad = 3 / camera.zoom;
+    const points = transformObjectRect(inst, 0, 0, def.width || 0, def.height || 0);
     objectSelectionGfx
-      .rect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2)
+      .poly(flatPoints(points))
       .stroke({ color: 0x4da3ff, width: 2 / camera.zoom });
     const hs = 3 / camera.zoom;
-    for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
-      objectSelectionGfx.rect(hx - hs, hy - hs, hs * 2, hs * 2).fill({ color: 0x4da3ff });
+    for (const p of points) {
+      objectSelectionGfx.rect(p.x - hs, p.y - hs, hs * 2, hs * 2).fill({ color: 0x4da3ff });
+    }
+  }
+
+  function drawObjectCollisions() {
+    objectCollisionGfx.clear();
+    if (!editor.showObjectCollision) return;
+    const instances = (editor.objects && editor.objects.instances) || [];
+    for (const inst of instances) {
+      const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
+      if (!def) continue;
+      const box = editor.getObjectCollisionBox ? editor.getObjectCollisionBox(def.id) : def.collisionBox;
+      if (!box || !box.enabled || !box.w || !box.h) continue;
+      const points = transformObjectRect(inst, box.x || 0, box.y || 0, box.w, box.h);
+      const selected = editor.selectedObjectInstanceId === inst.id;
+      const color = selected ? 0xffd166 : 0xff5d73;
+      objectCollisionGfx
+        .poly(flatPoints(points))
+        .fill({ color, alpha: selected ? 0.22 : 0.12 })
+        .stroke({ color, width: (selected ? 2 : 1) / camera.zoom, alpha: selected ? 1 : 0.85 });
     }
   }
 
   function renderObjectInstances() {
     objectContainer.removeChildren();
     objectSelectionGfx.clear();
-    if (!editor.objects || !Array.isArray(editor.objects.instances)) return;
+    if (!editor.objects || !Array.isArray(editor.objects.instances)) {
+      drawObjectCollisions();
+      return;
+    }
     for (const inst of editor.objects.instances) {
       const def = editor.getObjectDef ? editor.getObjectDef(inst.defId) : null;
       const tex = getObjectTexture(def);
@@ -358,6 +402,7 @@ async function createRenderer(editor) {
         console.warn('No se pudo renderizar objeto:', def.name, e);
       }
     }
+    drawObjectCollisions();
     drawObjectSelection();
   }
 
@@ -440,6 +485,8 @@ async function createRenderer(editor) {
     clearObjectTextureCache,
     hitTestObject,
     objectContainer,
+    objectCollisionGfx,
+    drawObjectCollisions,
     renderReference,
     drawHover,
     drawRectPreview,

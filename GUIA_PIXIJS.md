@@ -35,7 +35,15 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
   "objects": {
     "snapToGrid": true,
     "catalog": [
-      { "id": "obj_1", "name": "silla", "category": "Muebles", "dataUrl": "data:image/png;base64,...", "width": 16, "height": 24 }
+      {
+        "id": "obj_1",
+        "name": "silla",
+        "category": "Muebles",
+        "dataUrl": "data:image/png;base64,...",
+        "width": 16,
+        "height": 24,
+        "collisionBox": { "enabled": true, "x": 3, "y": 6, "w": 10, "h": 12 }
+      }
     ],
     "instances": [
       { "id": "objinst_1", "defId": "obj_1", "x": 96, "y": 64, "scale": 1.5, "rotation": 90, "opacity": 0.5, "zIndex": 64 },
@@ -64,6 +72,7 @@ Esta guía explica cómo cargar y renderizar en PixiJS el mapa exportado por el 
 - `rooms[]`: metadata de habitaciones (coordenadas en tiles). Útil para lógica del juego (spawn, nombre de zona, etc.). `rooms[].type` es opcional (`aula`, `baño`, `subida`, `bajada`).
 - `objects.snapToGrid`: preferencia del editor (al colocar/arrastrar); el juego no la necesita.
 - `objects.catalog[]`: definiciones de PNG. `dataUrl` viene embebido en el JSON, `width`/`height` son el tamaño original en píxeles, `name`/`category` son libres.
+- `objects.catalog[].collisionBox`: **una** caja por definición (`enabled`, `x`, `y`, `w`, `h` en píxeles locales del PNG). Todas las instancias con el mismo `defId` la heredan; si `enabled` es `false`, no colisiona.
 - `objects.instances[]`: colocaciones. `x`/`y` son píxeles del mundo (no tiles). Muchas instancias pueden apuntar al mismo `defId`.
 - `scale`, `rotation` (grados), `opacity` (0-1) y `zIndex` (profundidad; por defecto `y`) son editables por instancia.
 - `collision.map`: arreglo plano 0/1 (`1` = bloqueado). Listo para colisiones por grilla.
@@ -288,18 +297,46 @@ function getRoomAt(map, tileX, tileY) {
 
 Los objetos no pertenecen a ninguna capa de tiles. El editor permite colocarlos libremente o con **Snap a grilla** (múltiplos de `tileSize`), y arrastrarlos para moverlos:
 
-- `objects.catalog`: una entrada por PNG cargado (con `dataUrl`, `name`, `category`, `width`, `height`).
+- `objects.catalog`: una entrada por PNG cargado (con `dataUrl`, `name`, `category`, `width`, `height` y `collisionBox`).
 - `objects.instances`: una entrada por colocación; `defId` indica qué PNG usar.
 - Las coordenadas `x`/`y` son píxeles del mundo (esquina superior izquierda del sprite).
 - Cada instancia define `scale`, `rotation`, `opacity` y `zIndex`.
+- Hay **una sola caja de colisión por definición**, no por instancia: `collisionBox` usa píxeles locales del PNG y se transforma con `scale`/`rotation` de cada instancia.
 - Para profundidad 3/4, ordená jugador, NPCs y objetos por `zIndex` (por defecto `y`).
 
 ```js
 for (const def of map.objects.catalog) {
-  console.log(def.category, def.name, def.width, def.height);
+  console.log(def.category, def.name, def.width, def.height, def.collisionBox);
 }
 for (const inst of map.objects.instances) {
   console.log(inst.defId, inst.x, inst.y, inst.scale, inst.rotation, inst.opacity, inst.zIndex);
+}
+
+// Caja de colisión en coordenadas del mundo (AABB) para una instancia:
+function objectCollisionRect(inst) {
+  const def = (map.objects.catalog || []).find(o => o.id === inst.defId);
+  const box = def?.collisionBox;
+  if (!box || !box.enabled || !box.w || !box.h) return null;
+
+  const s = inst.scale ?? 1;
+  const angle = ((inst.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const corners = [
+    [box.x * s, box.y * s],
+    [(box.x + box.w) * s, box.y * s],
+    [(box.x + box.w) * s, (box.y + box.h) * s],
+    [box.x * s, (box.y + box.h) * s],
+  ].map(([lx, ly]) => ({
+    x: inst.x + lx * cos - ly * sin,
+    y: inst.y + lx * sin + ly * cos,
+  }));
+
+  const xs = corners.map(p => p.x);
+  const ys = corners.map(p => p.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
 }
 ```
 
@@ -336,6 +373,7 @@ const cy = tileY * tileSize + tileSize / 2;
 - `wall_top` viene marcada con `overPlayer: true`: dibujala después del jugador.
 - La pared trasera de las habitaciones ocupa 2 tiles de alto (fila superior en `wall_top`, inferior en `walls`); los bordes laterales/frontal son de 1 tile.
 - El JSON exportado **no** incluye la imagen de guía del editor ni la textura embebida del autoguardado del tileset.
-- Los PNG de `objects.catalog` **sí** van embebidos como `dataUrl` en el JSON exportado.
+- Los PNG de `objects.catalog` **sí** van embebidos como `dataUrl` en el JSON exportado, junto con su `collisionBox`.
 - `objects.snapToGrid` es solo preferencia del editor; no afecta el render en el juego.
+- `collision.map` cubre tiles; la colisión de objetos se lee de `objects.catalog[].collisionBox` y se transforma por instancia.
 - El campo `autotile` es metadata del editor; el juego no lo necesita para renderizar.
