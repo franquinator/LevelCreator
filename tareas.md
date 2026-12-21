@@ -191,6 +191,19 @@
 - [x] Autoguardado/restauración de sets, reglas y ownership; secuencias `rt_N` / `rr_N` se recuperan al importar
 - [x] Verificado con Chrome headless: 2 sets, reglas `E=this` y `N=this`, repintado multi-set, borrado, undo/redo, pintura normal, rectángulo, export/import, autosave+restore, UI (ciclo de patrón, toggle y botón nuevo) — 28/28 checks
 
+## Importar / exportar Rule Tiles (aislado)
+- [x] Formato standalone `{ format: "creador-ruletiles", version: 1, tileset, ruleTiles }`: solo definiciones de reglas, sin `layers`/`ruleMap` ni PNG embebido
+- [x] `paintId` se fuerza a `null` al exportar e importar: importar no activa la pintura; se selecciona el primer set importado
+- [x] Botón **Exportar** (`btn-ruletile-export`) descarga `rule-tiles.json`; si no hay sets, avisa por status y no descarga
+- [x] Input **Importar** (`input-ruletiles`) acepta el standalone y también un JSON de mapa completo (extrae `data.ruleTiles`)
+- [x] Modal de 3 opciones (siempre se pregunta): **Fusionar (IDs nuevos)** conserva sets/ownership existentes; **Reemplazar todo** conserva IDs importados, borra sets actuales y limpia `ruleMap` con `fill('')`; **Cancelar** no modifica nada
+- [x] Si el tileset difiere (nombre/columnas/filas o sin textura destino), muestra aviso e importa tal cual: sin remapeo ni PNG embebido
+- [x] Recuperación de secuencias `rt_N` / `rr_N` tras reemplazar con IDs altos, para evitar colisiones al crear sets/reglas después
+- [x] La importación no entra en Ctrl+Z (consistente con crear/borrar sets)
+- [x] Compatibilidad mantenida: `layers[].data` sigue con tiles resueltos y `ruleTiles`/`ruleMap` son metadatos opcionales
+- [x] Documentado en `README.md` (no se tocó `GUIA_PIXIJS.md`)
+- [x] Verificado con Chrome headless: export standalone + blob, extracción desde standalone y desde mapa completo, rechazo de JSON sin ruleTiles o con sets inválidos, avisos de tileset, merge/replace/cancel desde el modal, input limpiado, JSON inválido con alert/status, botón exportar — 50/50 checks, sin errores de navegador
+
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
 - [x] Configurar remote `origin` → `https://github.com/franquinator/LevelCreator.git`
@@ -205,6 +218,7 @@
 - [x] `src/tools/object.js` separa hit-test, colocación y arrastre de instancias; `ui.js` muestra propiedades editables de definición/instancia.
 - [x] Implementada vista previa de colisión con overlay y caja única por definición de objeto (`editor.js`, `renderer.js`, `ui.js`, `io.js`).
 - [x] Implementados Rule Tiles tipo Unity (`src/ruletiles.js`, `editor.js`, `ui.js`, `io.js`, `tools/brush.js`) con multi-set mediante `layer.ruleMap`; documentado en `README.md` (no se tocó `GUIA_PIXIJS.md`).
+- [x] Importación/exportación aislada de Rule Tiles (`index.html`, `src/io.js`, `src/ui.js`, `styles.css`): formato standalone, modal fusionar/reemplazar/cancelar, aviso de tileset y `paintId` nulo.
 
 ## Notas / pendientes siguientes
 - [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).

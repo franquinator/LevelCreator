@@ -155,6 +155,45 @@ function exportJSON(editor) {
   downloadJSON(editor, editor.linkedFileName || 'mapa.json');
 }
 
+function buildRuleTilesExport(editor) {
+  const rt = editor.ruleTiles || { selectedId: null, paintId: null, tiles: [] };
+  return {
+    format: 'creador-ruletiles',
+    version: 1,
+    tileset: {
+      image: editor.tileset.name || 'tileset.png',
+      columns: editor.tileset.columns,
+      rows: editor.tileset.rows,
+      tileWidth: editor.tileSize,
+      tileHeight: editor.tileSize,
+    },
+    ruleTiles: {
+      selectedId: rt.selectedId || null,
+      paintId: null,
+      tiles: JSON.parse(JSON.stringify(Array.isArray(rt.tiles) ? rt.tiles : [])),
+    },
+  };
+}
+
+function downloadRuleTiles(editor, filename = 'rule-tiles.json') {
+  const data = buildRuleTilesExport(editor);
+  if (!data.ruleTiles.tiles.length) {
+    editor.setStatus('No hay Rule Tiles para exportar.');
+    return false;
+  }
+  const name = filename || 'rule-tiles.json';
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+  editor.setStatus(`Rule Tiles exportados (${name}).`);
+  return true;
+}
+
 function supportsFileSystemAccess() {
   return typeof window.showSaveFilePicker === 'function' && typeof window.showOpenFilePicker === 'function';
 }
@@ -245,6 +284,117 @@ function importJSON(editor, file) {
     };
     reader.readAsText(file);
   });
+}
+
+function extractRuleTilesPayload(data) {
+  if (!data || typeof data !== 'object') throw new Error('JSON inválido.');
+  const src = (data.ruleTiles && typeof data.ruleTiles === 'object') ? data.ruleTiles : null;
+  if (!src || !Array.isArray(src.tiles) || !src.tiles.length) {
+    throw new Error('El JSON no contiene Rule Tiles para importar.');
+  }
+  const tiles = src.tiles.map(rt => normalizeRuleTile(rt)).filter(rt => rt.id);
+  if (!tiles.length) throw new Error('No hay Rule Tiles válidos en el JSON.');
+  return {
+    tiles,
+    selectedId: typeof src.selectedId === 'string' ? src.selectedId : tiles[0].id,
+    tileset: data.tileset && typeof data.tileset === 'object' ? data.tileset : null,
+  };
+}
+
+function ruleTilesTilesetWarning(editor, tilesetInfo) {
+  if (!tilesetInfo || typeof tilesetInfo !== 'object') return null;
+  const problems = [];
+  if (!editor.tileset.image) {
+    problems.push('el mapa destino no tiene un tileset cargado');
+  } else {
+    const srcName = tilesetInfo.image || tilesetInfo.name;
+    const dstName = editor.tileset.name || 'tileset.png';
+    if (srcName && String(srcName) !== String(dstName)) {
+      problems.push(`tileset "${srcName}" vs "${dstName}"`);
+    }
+    const srcCols = parseInt(tilesetInfo.columns, 10);
+    const srcRows = parseInt(tilesetInfo.rows, 10);
+    if (Number.isFinite(srcCols) && srcCols !== editor.tileset.columns) {
+      problems.push(`columnas ${srcCols} vs ${editor.tileset.columns}`);
+    }
+    if (Number.isFinite(srcRows) && srcRows !== editor.tileset.rows) {
+      problems.push(`filas ${srcRows} vs ${editor.tileset.rows}`);
+    }
+  }
+  if (!problems.length) return null;
+  return `Atención: ${problems.join('; ')}. Los IDs de tile se importan tal cual; puede que las imágenes no coincidan.`;
+}
+
+function readRuleTilesJSON(editor, file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        const payload = extractRuleTilesPayload(data);
+        payload.warning = ruleTilesTilesetWarning(editor, payload.tileset);
+        resolve(payload);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function applyImportedRuleTiles(editor, payload, mode) {
+  if (!payload || !Array.isArray(payload.tiles) || !payload.tiles.length) {
+    throw new Error('No hay Rule Tiles para importar.');
+  }
+  if (mode !== 'merge' && mode !== 'replace') throw new Error('Modo de importación inválido.');
+
+  const current = (editor.ruleTiles && Array.isArray(editor.ruleTiles.tiles)) ? editor.ruleTiles.tiles : [];
+  // Los IDs importados pueden ser más altos que los secuenciales del editor
+  // (p. ej. después de un reemplazo). Los avanzamos antes de generar otros.
+  const bumpSeqs = (list) => {
+    let maxRt = 0; let maxR = 0;
+    for (const rt of list) {
+      const m = String(rt.id).match(/(\d+)/); if (m) maxRt = Math.max(maxRt, parseInt(m[1], 10));
+      for (const r of (rt.rules || [])) {
+        const mr = String(r.id).match(/(\d+)/); if (mr) maxR = Math.max(maxR, parseInt(mr[1], 10));
+      }
+    }
+    editor._ruleTileIdSeq = Math.max(editor._ruleTileIdSeq || 1, maxRt + 1);
+    editor._ruleIdSeq = Math.max(editor._ruleIdSeq || 1, maxR + 1);
+  };
+  bumpSeqs(current);
+  bumpSeqs(payload.tiles);
+
+  let imported;
+  if (mode === 'merge') {
+    // IDs nuevos para no pisar los sets ya presentes en el mapa destino.
+    imported = payload.tiles.map(rt => normalizeRuleTile({
+      ...rt,
+      id: editor.nextRuleTileId(),
+      rules: rt.rules.map(r => ({ ...r, id: editor.nextRuleId() })),
+    }));
+    editor.ruleTiles = editor.ruleTiles || createDefaultRuleTiles();
+    editor.ruleTiles.tiles = current.concat(imported);
+  } else {
+    // Reemplazo: se conservan los IDs importados y se limpia el ownership anterior.
+    imported = payload.tiles.map(rt => normalizeRuleTile(rt));
+    const size = editor.mapWidth * editor.mapHeight;
+    for (const layer of editor.layers) {
+      if (Array.isArray(layer.ruleMap) && layer.ruleMap.length === size) layer.ruleMap.fill('');
+    }
+    editor.ruleTiles = editor.ruleTiles || createDefaultRuleTiles();
+    editor.ruleTiles.tiles = imported;
+  }
+
+  editor.ruleTiles.selectedId = imported[0] ? imported[0].id : null;
+  editor.ruleTiles.paintId = null;
+  editor.markDirty();
+  if (editor.ui && editor.ui.refreshRuleTiles) editor.ui.refreshRuleTiles();
+  editor.setStatus(mode === 'merge'
+    ? `Importados ${imported.length} Rule Tiles (fusionados).`
+    : `Importados ${imported.length} Rule Tiles (reemplazaron los anteriores).`);
+  return imported.length;
 }
 
 function applyImportedData(editor, data, opts = {}) {
@@ -509,4 +659,10 @@ function loadAutosave(editor) {
   });
 }
 
-Object.assign(window, { buildExportData, buildCollision, exportJSON, importJSON, applyImportedData, saveAutosave, loadAutosave, downloadJSON, openLinkedJSON, saveJSON, saveJSONAs, supportsFileSystemAccess });
+Object.assign(window, {
+  buildExportData, buildCollision, exportJSON, importJSON, applyImportedData,
+  saveAutosave, loadAutosave, downloadJSON, openLinkedJSON, saveJSON, saveJSONAs,
+  supportsFileSystemAccess,
+  buildRuleTilesExport, downloadRuleTiles, extractRuleTilesPayload,
+  ruleTilesTilesetWarning, readRuleTilesJSON, applyImportedRuleTiles,
+});

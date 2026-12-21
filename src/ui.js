@@ -36,6 +36,41 @@ function askRoomDelete(room) {
   });
 }
 
+// Diálogo con 3 opciones al importar Rule Tiles: fusionar, reemplazar o cancelar.
+// Siempre se pregunta, incluso cuando no hay aviso de tileset.
+function askRuleTileImport(warning) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('ruletile-import-modal');
+    if (!modal) {
+      const merge = confirm(`¿Fusionar los Rule Tiles importados con los actuales? (IDs nuevos)\n\nAceptar = fusionar, Cancelar = elegir otra opción.${warning ? '\n\n' + warning : ''}`);
+      if (merge) { resolve('merge'); return; }
+      const replace = confirm(`¿Reemplazar todos los Rule Tiles actuales con los importados?\n\nAceptar = reemplazar, Cancelar = cancelar la importación.${warning ? '\n\n' + warning : ''}`);
+      resolve(replace ? 'replace' : null);
+      return;
+    }
+    const desc = document.getElementById('ruletile-import-desc');
+    if (desc) {
+      desc.textContent = '¿Cómo querés importar los Rule Tiles?'
+        + (warning ? `\n\n${warning}` : '');
+    }
+    const onKey = (e) => { if (e.key === 'Escape') finish(null); };
+    const finish = (choice) => {
+      modal.hidden = true;
+      document.removeEventListener('keydown', onKey);
+      resolve(choice);
+    };
+    const bind = (id, choice) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.onclick = () => finish(choice);
+    };
+    bind('ruletile-import-merge', 'merge');
+    bind('ruletile-import-replace', 'replace');
+    bind('ruletile-import-cancel', null);
+    modal.hidden = false;
+    document.addEventListener('keydown', onKey);
+  });
+}
+
 function isTileOpaque(editor, id) {
   const img = editor.tileset.image;
   if (!img || id < 0) return false;
@@ -804,6 +839,44 @@ function bindRuleTilesUI(editor, ui) {
     const rt = editor.addRuleTile();
     if (rt) uiState.selectedRuleId = null;
     ui.refreshRuleTiles();
+  });
+
+  const exportBtn = document.getElementById('btn-ruletile-export');
+  if (exportBtn) exportBtn.addEventListener('click', () => {
+    try {
+      if (typeof window.downloadRuleTiles !== 'function') throw new Error('Exportación de Rule Tiles no disponible.');
+      window.downloadRuleTiles(editor);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  const importInput = document.getElementById('input-ruletiles');
+  if (importInput) importInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (typeof window.readRuleTilesJSON !== 'function') {
+      alert('Importación de Rule Tiles no disponible.');
+      return;
+    }
+    window.readRuleTilesJSON(editor, file).then((payload) => {
+      return askRuleTileImport(payload.warning).then((choice) => {
+        if (!choice) {
+          editor.setStatus('Importación de Rule Tiles cancelada.');
+          return;
+        }
+        try {
+          window.applyImportedRuleTiles(editor, payload, choice);
+        } catch (err) {
+          alert(err.message);
+          editor.setStatus(`Error al importar Rule Tiles: ${err.message}`);
+        }
+      });
+    }).catch((err) => {
+      alert(err.message);
+      editor.setStatus(`Error al importar Rule Tiles: ${err.message}`);
+    });
   });
 }
 

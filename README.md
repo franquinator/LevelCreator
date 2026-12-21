@@ -35,7 +35,7 @@ Opcionalmente también podés servirlo:
 4. Para objetos: escribe una **categoría**, carga un PNG en el panel "Objetos" y selecciónalo. Podés colocar muchas instancias del mismo PNG, arrastrarlas y editar sus datos (posición, escala, rotación, opacidad y Z) en el panel. Activá **Snap a grilla** si querés que colocación/arrastre se ajusten a tiles; `Alt` lo ignora momentáneamente.
 5. Para la colisión de objetos: en la definición seleccionada activá **Activar colisión** y ajustá X/Y/Ancho/Alto (o **Ajustar a imagen**). Es **una sola caja por objeto del catálogo** y la heredan todas sus instancias. El checkbox **Ver cajas de colisión** muestra/oculta la vista previa en el canvas.
 6. Configura el mapeo de autotile (panel "Autotile / Paredes"): selecciona un rol y haz clic en el tileset para asignarle un tile. Luego crea habitaciones.
-7. Para los Rule Tiles (panel "Rule Tiles"): creá un set, definí su tile por defecto y reglas 3x3 (`cualquiera` / `este set` / `no este set`), y activá **Usar para pintar**. Al pintar, el tile de cada celda se resuelve según sus 8 vecinos; varios sets pueden convivir en la misma capa.
+7. Para los Rule Tiles (panel "Rule Tiles"): creá un set, definí su tile por defecto y reglas 3x3 (`cualquiera` / `este set` / `no este set`), y activá **Usar para pintar**. Al pintar, el tile de cada celda se resuelve según sus 8 vecinos; varios sets pueden convivir en la misma capa. Con **Exportar** descargás solo los sets (para reutilizarlos en otro mapa) y con **Importar** los traés de un JSON.
 8. Ajusta capas (visibilidad, bloqueo, opacidad, orden).
 9. Exporta a JSON.
 
@@ -136,6 +136,35 @@ El JSON exportado para el juego no incluye la textura embebida del tileset (solo
 - Cada instancia admite `scale`, `rotation` (grados), `opacity` (0-1) y `zIndex` (profundidad 3/4; por defecto `y`).
 - `ruleTiles`: sets de reglas. `pattern` tiene 9 estados en orden `NW, N, NE, W, C, E, SW, S, SE`; el centro (`C`) se ignora. Cada estado es `any` (cualquiera), `this` (celda generada por ese set) o `notThis`. `defaultTileId` se usa cuando ninguna regla coincide. Se evalúan en orden y gana la primera que matchea.
 - `layers[].ruleMap` (opcional): arreglo paralelo a `data` con el `id` del set que gobierna cada celda (`""` = sin dueño). Solo se exporta cuando hay valores. Un consumidor que solo lee `layers[].data` sigue funcionando igual; `ruleMap` existe para seguir editando los rule tiles. Al borrar un set se limpia su ownership. Pintar normalmente también limpia el dueño de la celda y recalcula los vecinos gobernados.
+
+## Importar / exportar Rule Tiles (set aislado)
+
+El panel **Rule Tiles** tiene botones **Exportar** e **Importar** para reutilizar un set en otro mapa sin arrastrar el mapa completo.
+
+**Exportar** descarga un archivo (por defecto `rule-tiles.json`) con este formato:
+
+```json
+{
+  "format": "creador-ruletiles",
+  "version": 1,
+  "tileset": { "image": "tileset.png", "columns": 8, "rows": 8, "tileWidth": 32, "tileHeight": 32 },
+  "ruleTiles": {
+    "selectedId": "rt_1",
+    "paintId": null,
+    "tiles": [ { "id": "rt_1", "name": "suelo con borde", "defaultTileId": 10, "rules": [ "..." ] } ]
+  }
+}
+```
+
+Incluye **solo las definiciones de reglas** y una referencia informativa al tileset: no incluye `layers`, `ruleMap`, ni la imagen PNG embebida. `paintId` se fuerza a `null` para que importar no active la pintura.
+
+**Importar** acepta ese archivo standalone y también un JSON de mapa completo (extrae `data.ruleTiles`). Siempre se pregunta cómo proceder:
+
+- **Fusionar (IDs nuevos):** agrega los sets con IDs regenerados (`rt_N` / `rr_N`), conservando los sets ya presentes y el `ruleMap` existente.
+- **Reemplazar todo:** conserva los IDs importados, descarta los sets actuales y limpia `ruleMap` (`fill('')`) porque esos dueños ya no existen.
+- **Cancelar:** no modifica nada.
+
+Si el tileset difiere (nombre, columnas o filas, o el mapa destino no tiene textura cargada), se muestra un aviso y se importa **tal cual**: no hay remapeo de IDs de tile ni PNG embebido, así que puede que las imágenes no coincidan. Tras importar se selecciona el primer set importado, pero **no** se activa la pintura. La importación no entra en `Ctrl+Z`, igual que crear o borrar sets.
 
 ## Cargar en PixiJS (ejemplo)
 

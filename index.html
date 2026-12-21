@@ -104,6 +104,8 @@
             <h2>Rule Tiles</h2>
             <div class="row">
               <button class="btn small" id="btn-ruletile-add">+ Nuevo</button>
+              <button class="btn small" id="btn-ruletile-export" title="Descargar solo los Rule Tiles en un JSON">Exportar</button>
+              <label class="btn small file-btn" title="Importar Rule Tiles desde un JSON">Importar<input type="file" id="input-ruletiles" accept=".json,application/json" hidden /></label>
             </div>
           </div>
           <div class="hint small">Crea sets de reglas (tipo Unity). Seleccioná uno para editarlo y usalo para pintar.</div>
@@ -225,6 +227,18 @@
         <button class="btn danger" id="room-delete-all">Borrar todo (habitación + tiles)</button>
         <button class="btn" id="room-delete-only">Borrar solo la habitación (conservar tiles)</button>
         <button class="btn" id="room-delete-cancel">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ruletile-import-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="ruletile-import-title">
+      <h3 id="ruletile-import-title">Importar Rule Tiles</h3>
+      <p id="ruletile-import-desc">¿Cómo querés importar los Rule Tiles?</p>
+      <div class="modal-actions">
+        <button class="btn primary" id="ruletile-import-merge">Fusionar (IDs nuevos)</button>
+        <button class="btn danger" id="ruletile-import-replace">Reemplazar todo</button>
+        <button class="btn" id="ruletile-import-cancel">Cancelar</button>
       </div>
     </div>
   </div>
