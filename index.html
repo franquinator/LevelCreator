@@ -98,6 +98,20 @@
           <div class="hint small">Suelo actual: tile <strong id="room-floor-preview">0</strong> (clic en un tile del tileset para cambiarlo)</div>
           <div class="hint small">Tip: usa el cuentagotas sobre el tileset para elegir rápido.</div>
         </section>
+
+        <section class="panel-section rule-tiles-section">
+          <div class="panel-header">
+            <h2>Rule Tiles</h2>
+            <div class="row">
+              <button class="btn small" id="btn-ruletile-add">+ Nuevo</button>
+            </div>
+          </div>
+          <div class="hint small">Crea sets de reglas (tipo Unity). Seleccioná uno para editarlo y usalo para pintar.</div>
+          <div id="rule-tile-list" class="rule-tile-list"></div>
+          <div id="rule-tile-editor" class="rule-tile-editor">
+            <div class="hint small">No hay Rule Tile seleccionado.</div>
+          </div>
+        </section>
       </aside>
 
       <main class="viewport-area">
@@ -223,6 +237,7 @@
   <script src="src/layers.js"></script>
   <script src="src/autotile/schemes.js"></script>
   <script src="src/autotile/autotiler.js"></script>
+  <script src="src/ruletiles.js"></script>
   <script src="src/io.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/tools/brush.js"></script>

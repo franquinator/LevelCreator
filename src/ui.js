@@ -4,7 +4,7 @@
 
 
 
-const uiState = { showTileIds: false };
+const uiState = { showTileIds: false, selectedRuleId: null };
 let _tilesetSampleCtx = null;
 let _tilesetSampleKey = '';
 
@@ -67,6 +67,7 @@ function initUI(editor) {
       this.refreshRooms();
       this.refreshObjects();
       this.refreshAutotileRoles();
+      this.refreshRuleTiles();
       this.refreshCollisionUI();
       this.refreshMapSizeInputs();
       if (this.refreshReferenceUI) this.refreshReferenceUI();
@@ -584,6 +585,190 @@ function initUI(editor) {
       }
     },
 
+    refreshRuleTiles() {
+      const list = document.getElementById('rule-tile-list');
+      const editorWrap = document.getElementById('rule-tile-editor');
+      if (!list || !editorWrap) return;
+
+      const tiles = editor.getRuleTiles ? editor.getRuleTiles() : [];
+      const selectedId = editor.ruleTiles && editor.ruleTiles.selectedId;
+      const paintId = editor.ruleTiles && editor.ruleTiles.paintId;
+      if (selectedId && !uiState.selectedRuleId) {
+        const rt0 = tiles.find(t => t.id === selectedId);
+        if (rt0 && rt0.rules[0]) uiState.selectedRuleId = rt0.rules[0].id;
+      }
+
+      list.innerHTML = '';
+      for (const rt of tiles) {
+        const item = document.createElement('div');
+        item.className = 'rule-tile-item' + (rt.id === selectedId ? ' active' : '');
+        const sw = document.createElement('div');
+        sw.className = 'mini-swatch';
+        paintSwatch(sw, editor, rt.defaultTileId);
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = rt.name;
+        item.append(sw, name);
+        if (rt.id === paintId) {
+          const badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = 'PINTANDO';
+          item.appendChild(badge);
+        }
+        item.addEventListener('click', () => {
+          editor.setRuleTileSelection(rt.id);
+          uiState.selectedRuleId = (rt.rules[0] && rt.rules[0].id) || null;
+          this.refreshRuleTiles();
+        });
+        list.appendChild(item);
+      }
+      if (!tiles.length) {
+        list.innerHTML = '<div class="hint small">No hay rule tiles. Creá uno para empezar.</div>';
+      }
+
+      const rt = editor.getSelectedRuleTile ? editor.getSelectedRuleTile() : null;
+      if (!rt) {
+        editorWrap.innerHTML = '<div class="hint small">Seleccioná o creá un Rule Tile.</div>';
+        return;
+      }
+
+      if (!uiState.selectedRuleId || !rt.rules.find(r => r.id === uiState.selectedRuleId)) {
+        uiState.selectedRuleId = rt.rules[0] ? rt.rules[0].id : null;
+      }
+      const selectedRule = rt.rules.find(r => r.id === uiState.selectedRuleId) || null;
+
+      const paintActive = paintId === rt.id;
+      editorWrap.innerHTML = `
+        <div class="rule-painting-indicator">${paintId ? `Pintando con: ${escapeHtml((tiles.find(t=>t.id===paintId)||{}).name || paintId)}` : 'Pintura normal (tile seleccionado).'}</div>
+        <label>Nombre <input type="text" id="rt-name" value="${escapeAttr(rt.name)}" /></label>
+        <div class="row">
+          <div class="rule-out"><div class="swatch" id="rt-default-swatch"></div><span>Default: <strong id="rt-default-id">${rt.defaultTileId ?? -1}</strong></span></div>
+          <button class="btn small" id="rt-default-pick" title="Usar el tile seleccionado del tileset como default">Usar tile actual</button>
+        </div>
+        <div class="rule-tile-actions">
+          <button class="btn small ${paintActive ? 'primary' : ''}" id="rt-toggle-paint">${paintActive ? 'Dejar de pintar' : 'Usar para pintar'}</button>
+          <button class="btn small" id="rt-duplicate">Duplicar</button>
+          <button class="btn small danger" id="rt-delete">Eliminar</button>
+        </div>
+        <div class="rule-help">3x3: clic para ciclar <strong>vacío</strong> (cualquiera) → <strong style="color:#7fdc8a">verde</strong> (este set) → <strong style="color:#ff9a9a">rojo</strong> (no este set). El centro es la salida.</div>
+        <div class="row">
+          <button class="btn small" id="rt-add-rule">+ Regla</button>
+          <button class="btn small" id="rt-rule-up">↑</button>
+          <button class="btn small" id="rt-rule-down">↓</button>
+          <button class="btn small danger" id="rt-rule-delete">Borrar regla</button>
+        </div>
+        <div id="rt-rules" class="rule-tile-rules"></div>
+        <div id="rt-rule-editor"></div>
+      `;
+
+      paintSwatch(editorWrap.querySelector('#rt-default-swatch'), editor, rt.defaultTileId);
+      editorWrap.querySelector('#rt-name').addEventListener('change', (e) => editor.updateRuleTile(rt.id, { name: e.target.value || rt.name }));
+      editorWrap.querySelector('#rt-default-pick').addEventListener('click', () => {
+        editor.updateRuleTile(rt.id, { defaultTileId: editor.selectedTile >= 0 ? editor.selectedTile : -1 });
+        this.refreshRuleTiles();
+      });
+      editorWrap.querySelector('#rt-default-swatch').addEventListener('click', () => {
+        editor.updateRuleTile(rt.id, { defaultTileId: editor.selectedTile >= 0 ? editor.selectedTile : -1 });
+        this.refreshRuleTiles();
+      });
+      editorWrap.querySelector('#rt-toggle-paint').addEventListener('click', () => editor.toggleRuleTilePaint(rt.id));
+      editorWrap.querySelector('#rt-duplicate').addEventListener('click', () => editor.duplicateRuleTile(rt.id));
+      editorWrap.querySelector('#rt-delete').addEventListener('click', () => {
+        if (confirm(`¿Eliminar Rule Tile "${rt.name}"?`)) editor.removeRuleTile(rt.id);
+      });
+      editorWrap.querySelector('#rt-add-rule').addEventListener('click', () => {
+        const r = editor.addRuleToTile(rt.id);
+        if (r) uiState.selectedRuleId = r.id;
+        this.refreshRuleTiles();
+      });
+      editorWrap.querySelector('#rt-rule-up').addEventListener('click', () => { if (selectedRule) { editor.moveRuleInTile(rt.id, selectedRule.id, -1); this.refreshRuleTiles(); } });
+      editorWrap.querySelector('#rt-rule-down').addEventListener('click', () => { if (selectedRule) { editor.moveRuleInTile(rt.id, selectedRule.id, 1); this.refreshRuleTiles(); } });
+      editorWrap.querySelector('#rt-rule-delete').addEventListener('click', () => {
+        if (selectedRule) { editor.removeRuleFromTile(rt.id, selectedRule.id); uiState.selectedRuleId = null; this.refreshRuleTiles(); }
+      });
+
+      const rulesWrap = editorWrap.querySelector('#rt-rules');
+      const ruleLabels = ['↖','↑','↗','←','·','→','↙','↓','↘'];
+      for (let idx = 0; idx < rt.rules.length; idx++) {
+        const rule = rt.rules[idx];
+        const card = document.createElement('div');
+        card.className = 'rule-card' + (rule.id === uiState.selectedRuleId ? ' active' : '');
+        const grid = document.createElement('div');
+        grid.className = 'rule-grid';
+        const pat = (typeof normalizeRulePattern === 'function') ? normalizeRulePattern(rule.pattern) : (rule.pattern || []);
+        for (let i = 0; i < 9; i++) {
+          const cell = document.createElement('div');
+          const state = pat[i] || 'any';
+          cell.className = 'rule-cell small ' + (state === 'this' ? 'this' : state === 'notThis' ? 'notThis' : '');
+          if (i === 4) cell.className += ' center';
+          cell.textContent = i === 4 ? '·' : (state === 'this' ? '✔' : state === 'notThis' ? '✕' : '');
+          grid.appendChild(cell);
+        }
+        const meta = document.createElement('div');
+        meta.className = 'rule-meta';
+        meta.innerHTML = `<div class="rule-title">Regla ${idx + 1}</div>`;
+        const out = document.createElement('div');
+        out.className = 'rule-out';
+        const outSw = document.createElement('div');
+        outSw.className = 'swatch';
+        paintSwatch(outSw, editor, rule.outputTileId);
+        const outLabel = document.createElement('span');
+        outLabel.textContent = `Salida: ${rule.outputTileId ?? -1}`;
+        out.append(outSw, outLabel);
+        meta.appendChild(out);
+        card.append(grid, meta);
+        card.addEventListener('click', () => { uiState.selectedRuleId = rule.id; this.refreshRuleTiles(); });
+        rulesWrap.appendChild(card);
+      }
+      if (!rt.rules.length) rulesWrap.innerHTML = '<div class="hint small">Sin reglas. Se usará el tile por defecto.</div>';
+
+      const ruleEditor = editorWrap.querySelector('#rt-rule-editor');
+      if (!selectedRule) {
+        ruleEditor.innerHTML = '<div class="hint small">Seleccioná una regla para editar su patrón.</div>';
+        return;
+      }
+
+      ruleEditor.innerHTML = `
+        <div class="hint small">Patrón de la regla seleccionada:</div>
+        <div class="rule-grid-editor" id="rt-pattern-grid"></div>
+        <div class="row">
+          <div class="rule-out"><div class="swatch" id="rt-rule-out-swatch"></div><span>Salida regla: <strong id="rt-rule-out-id">${selectedRule.outputTileId ?? -1}</strong></span></div>
+          <button class="btn small" id="rt-rule-out-pick">Usar tile actual</button>
+        </div>
+      `;
+      const patGrid = ruleEditor.querySelector('#rt-pattern-grid');
+      const pat = normalizeRulePattern(selectedRule.pattern);
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement('div');
+        const state = pat[i] || 'any';
+        cell.className = 'rule-cell ' + (state === 'this' ? 'this' : state === 'notThis' ? 'notThis' : '') + (i === 4 ? ' center' : '');
+        cell.textContent = i === 4 ? '·' : (state === 'this' ? '✔' : state === 'notThis' ? '✕' : '');
+        cell.title = i === 4 ? 'Centro (tile a colocar)' : `Vecino ${ruleLabels[i]}: ${state}`;
+        if (i !== 4) {
+          cell.addEventListener('click', () => {
+            const next = state === 'any' ? 'this' : state === 'this' ? 'notThis' : 'any';
+            const nextPat = normalizeRulePattern(selectedRule.pattern);
+            nextPat[i] = next;
+            selectedRule.pattern = nextPat;
+            editor.markDirty();
+            this.refreshRuleTiles();
+          });
+        }
+        patGrid.appendChild(cell);
+      }
+      paintSwatch(ruleEditor.querySelector('#rt-rule-out-swatch'), editor, selectedRule.outputTileId);
+      ruleEditor.querySelector('#rt-rule-out-pick').addEventListener('click', () => {
+        selectedRule.outputTileId = editor.selectedTile >= 0 ? editor.selectedTile : -1;
+        editor.markDirty();
+        this.refreshRuleTiles();
+      });
+      ruleEditor.querySelector('#rt-rule-out-swatch').addEventListener('click', () => {
+        selectedRule.outputTileId = editor.selectedTile >= 0 ? editor.selectedTile : -1;
+        editor.markDirty();
+        this.refreshRuleTiles();
+      });
+    },
+
     refreshCollisionUI() {
       const layersInput = document.getElementById('collision-layers');
       const tilesInput = document.getElementById('collision-tiles');
@@ -604,12 +789,22 @@ function initUI(editor) {
   bindCollisionUI(editor, ui);
   bindReferenceUI(editor, ui);
   bindObjectsUI(editor, ui);
+  bindRuleTilesUI(editor, ui);
   bindKeyboard(editor, ui);
   initBrushTool(editor);
   initRoomTool(editor);
   initObjectTool(editor);
 
   return ui;
+}
+
+function bindRuleTilesUI(editor, ui) {
+  const addBtn = document.getElementById('btn-ruletile-add');
+  if (addBtn) addBtn.addEventListener('click', () => {
+    const rt = editor.addRuleTile();
+    if (rt) uiState.selectedRuleId = null;
+    ui.refreshRuleTiles();
+  });
 }
 
 function bindObjectsUI(editor, ui) {
@@ -778,6 +973,11 @@ function bindTileset(editor, ui) {
     if (x < 0 || y < 0 || x >= editor.tileset.columns || y >= editor.tileset.rows) return;
     const id = y * editor.tileset.columns + x;
     editor.selectedTile = id;
+    // Al elegir un tile manualmente, salir de modo pintura por Rule Tile.
+    if (editor.ruleTiles && editor.ruleTiles.paintId) {
+      editor.ruleTiles.paintId = null;
+      if (ui.refreshRuleTiles) ui.refreshRuleTiles();
+    }
     // also assign to active autotile role
     if (ui.activeRoleKey) {
       setRoleTile(editor, ui.activeRoleKey, id);

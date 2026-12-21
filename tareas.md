@@ -175,6 +175,22 @@
 - [x] Verificado con Chrome headless: snap (100,50) → (96,64), arrastre con snap → (192,128) y undo/redo, `Alt` bypassea snap, edición de definición/instancia desde inputs, export/import de `scale`/`rotation`/`opacity`/`zIndex`/`snapToGrid` y restauración desde autosave
 - [x] Verificado con Chrome headless: caja editada desde inputs `(4,5,10,8)`, compartida por 2 instancias, undo/redo, overlay activado/desactivado, rotación 45°, export/import, JSON antiguo sin `collisionBox`, clamp a límites de imagen y restauración desde autosave
 
+## Rule Tiles (tipo Unity)
+- [x] Panel izquierdo "Rule Tiles" con lista de sets y botón "+ Nuevo"
+- [x] Editor 3x3 por regla con estados `any` / `this` / `notThis` (centro ignorado)
+- [x] Un tile por regla, evaluados en orden; tile por defecto cuando no matchea ninguna regla
+- [x] Motor de resolución que vuelve a calcular la celda pintada y sus 8 vecinos (y propaga hasta estabilizar)
+- [x] `this` = cualquier tile generado por ese set (tile por defecto o salida de alguna regla), aunque no haya `ruleMap`
+- [x] Varios sets pueden convivir en la misma capa: cada celda pintada guarda el dueño en `layer.ruleMap` (paralelo a `data`)
+- [x] Al pintar un set al lado de otro, se recalculan las celdas del otro sin cambiar su dueño
+- [x] Pintura normal/borrador limpian el dueño de la celda y recalculan vecinos gobernados
+- [x] Integrado en pincel, borrador, rectángulo y bucket
+- [x] Duplicar/eliminar set y reordenar/borrar reglas desde la UI; al elegir un tile del tileset se sale del modo pintura Rule Tile
+- [x] Acciones deshacibles/rehacibles (incluye cambios de vecinos en el mismo paso)
+- [x] Export/import de `ruleTiles` y de `layers[].ruleMap` solo cuando hay valores; consumidores que leen `data` siguen compatibles
+- [x] Autoguardado/restauración de sets, reglas y ownership; secuencias `rt_N` / `rr_N` se recuperan al importar
+- [x] Verificado con Chrome headless: 2 sets, reglas `E=this` y `N=this`, repintado multi-set, borrado, undo/redo, pintura normal, rectángulo, export/import, autosave+restore, UI (ciclo de patrón, toggle y botón nuevo) — 28/28 checks
+
 ## Publicación
 - [x] Inicializar repositorio Git y crear commit inicial
 - [x] Configurar remote `origin` → `https://github.com/franquinator/LevelCreator.git`
@@ -188,6 +204,7 @@
 - [x] Documentación actualizada para objetos libres: `README.md` (incluye corrección de ejecución por doble clic / `file://`) y `GUIA_PIXIJS.md` (sección `objects`).
 - [x] `src/tools/object.js` separa hit-test, colocación y arrastre de instancias; `ui.js` muestra propiedades editables de definición/instancia.
 - [x] Implementada vista previa de colisión con overlay y caja única por definición de objeto (`editor.js`, `renderer.js`, `ui.js`, `io.js`).
+- [x] Implementados Rule Tiles tipo Unity (`src/ruletiles.js`, `editor.js`, `ui.js`, `io.js`, `tools/brush.js`) con multi-set mediante `layer.ruleMap`; documentado en `README.md` (no se tocó `GUIA_PIXIJS.md`).
 
 ## Notas / pendientes siguientes
 - [ ] Mejorar auto-tiling en tiempo real al pintar/borrar paredes manualmente (recalcular vecinos con bitmask).

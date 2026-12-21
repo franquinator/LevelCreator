@@ -37,6 +37,7 @@ function createEditor() {
       blockedLayers: ['walls', 'wall_front'],
       blockedTiles: [],
     },
+    ruleTiles: createDefaultRuleTiles(),
     reference: {
       image: null,
       name: '',
@@ -63,6 +64,8 @@ function createEditor() {
     _roomIdSeq: 1,
     _objectIdSeq: 1,
     _objectInstSeq: 1,
+    _ruleTileIdSeq: 1,
+    _ruleIdSeq: 1,
 
     // ---- events ----
     on(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); },
@@ -84,12 +87,23 @@ function createEditor() {
         this._roomIdSeq = 1;
         this._objectIdSeq = 1;
         this._objectInstSeq = 1;
+        this._ruleTileIdSeq = 1;
+        this._ruleIdSeq = 1;
+        this.ruleTiles = createDefaultRuleTiles();
         if (this.renderer && this.renderer.clearObjectTextureCache) this.renderer.clearObjectTextureCache();
       } else {
-        this.layers = old.layers.map(layer => ({
-          ...layer,
-          data: resizeData(layer.data, old.width, old.height, this.mapWidth, this.mapHeight),
-        }));
+        this.layers = old.layers.map(layer => {
+          const next = {
+            ...layer,
+            data: resizeData(layer.data, old.width, old.height, this.mapWidth, this.mapHeight),
+          };
+          if (Array.isArray(layer.ruleMap)) {
+            next.ruleMap = resizeRuleMap(layer.ruleMap, old.width, old.height, this.mapWidth, this.mapHeight);
+          } else {
+            delete next.ruleMap;
+          }
+          return next;
+        });
         this.rooms = this.rooms.filter(r => r.x < this.mapWidth && r.y < this.mapHeight);
       }
       this.dirty = true;
@@ -97,15 +111,20 @@ function createEditor() {
     },
 
     _makeLayer(def) {
-      return {
+      const size = this.mapWidth * this.mapHeight;
+      const layer = {
         name: def.name,
         type: def.type || 'tile',
         visible: def.visible !== false,
         locked: !!def.locked,
         opacity: def.opacity ?? 1,
         overPlayer: !!def.overPlayer,
-        data: new Array(this.mapWidth * this.mapHeight).fill(-1),
+        data: new Array(size).fill(-1),
       };
+      if (Array.isArray(def.ruleMap)) {
+        layer.ruleMap = resizeRuleMap(def.ruleMap, def.ruleMapWidth || this.mapWidth, def.ruleMapHeight || this.mapHeight, this.mapWidth, this.mapHeight);
+      }
+      return layer;
     },
 
     // ---- layers ----
@@ -164,6 +183,12 @@ function createEditor() {
       if (!l || !this.inBounds(x, y)) return -1;
       return l.data[this.idx(x, y)];
     },
+    getTileOwner(layerName, x, y) {
+      const l = this.getLayerByName(layerName);
+      if (!l || !this.inBounds(x, y)) return '';
+      const rm = (typeof getLayerRuleMap === 'function') ? getLayerRuleMap(l, this.mapWidth * this.mapHeight) : (Array.isArray(l.ruleMap) ? l.ruleMap : null);
+      return rm ? String(rm[this.idx(x, y)] || '') : '';
+    },
     setTile(layerName, x, y, value) {
       const l = this.getLayerByName(layerName);
       if (!l || l.locked || !this.inBounds(x, y)) return false;
@@ -185,24 +210,82 @@ function createEditor() {
     },
 
     // ---- paint operations (recorded) ----
+    _mergeEngineChanges(changes, engineChanges) {
+      if (!Array.isArray(engineChanges) || !engineChanges.length) return;
+      const size = this.mapWidth * this.mapHeight;
+      for (const e of engineChanges) {
+        const layer = this.getLayerByName(e.layer);
+        if (!layer || layer.locked || !this.inBounds(e.x, e.y)) continue;
+        const i = this.idx(e.x, e.y);
+        const rm = (typeof ensureLayerRuleMap === 'function') ? ensureLayerRuleMap(layer, size) : null;
+        const before = layer.data[i];
+        const beforeOwner = rm ? String(rm[i] || '') : '';
+        const after = e.value;
+        const afterOwner = String(e.ruleOwner || '');
+        if (before === after && beforeOwner === afterOwner) continue;
+        layer.data[i] = after;
+        if (rm) rm[i] = afterOwner;
+        const existing = changes.find(ch => ch.layer === layer.name && ch.index === i);
+        if (existing) {
+          existing.after = after;
+          existing.afterOwner = afterOwner;
+          existing.hasOwner = true;
+        } else {
+          changes.push({ layer: layer.name, index: i, x: e.x, y: e.y, before, after, beforeOwner, afterOwner, hasOwner: true });
+        }
+      }
+    },
+
     paintCells(cells, layerName = null) {
-      // cells: [{x,y,value,layer?}]
+      // cells: [{x,y,value,layer?,ruleOwner?,prevRuleOwner?}]
       const changes = [];
+      const size = this.mapWidth * this.mapHeight;
+      const normalPointsByLayer = new Map();
       for (const c of cells) {
         const layer = c.layer ? this.getLayerByName(c.layer) : (layerName ? this.getLayerByName(layerName) : this.activeLayer);
         if (!layer || layer.locked || !this.inBounds(c.x, c.y)) continue;
         const i = this.idx(c.x, c.y);
         const before = layer.data[i];
         const after = c.value;
-        if (before === after) continue;
-        changes.push({ layer: layer.name, index: i, x: c.x, y: c.y, before, after });
+        const hasOwner = Object.prototype.hasOwnProperty.call(c, 'ruleOwner');
+        const rmExisting = (Array.isArray(layer.ruleMap) && layer.ruleMap.length === size) ? layer.ruleMap : null;
+        const rm = (hasOwner && typeof ensureLayerRuleMap === 'function') ? ensureLayerRuleMap(layer, size) : rmExisting;
+        const beforeOwner = rm ? String(rm[i] || '') : '';
+        // Normal paint (no explicit owner) clears ownership if a ruleMap exists.
+        const afterOwner = hasOwner ? String(c.ruleOwner || '') : (rm ? '' : beforeOwner);
+        const ownerChanged = rm ? (beforeOwner !== afterOwner) : false;
+        if (before === after && !ownerChanged) continue;
+        changes.push({ layer: layer.name, index: i, x: c.x, y: c.y, before, after, beforeOwner, afterOwner, hasOwner: hasOwner || !!rm });
         layer.data[i] = after;
+        if (rm) rm[i] = afterOwner;
+        if (!hasOwner) {
+          if (!normalPointsByLayer.has(layer.name)) normalPointsByLayer.set(layer.name, []);
+          normalPointsByLayer.get(layer.name).push({ x: c.x, y: c.y });
+        }
+      }
+      // Ordinary paint can change a rule tile neighbor: recompute owned cells nearby.
+      if (typeof recomputeRuleTileChanges === 'function') {
+        for (const [name, pts] of normalPointsByLayer) {
+          this._mergeEngineChanges(changes, recomputeRuleTileChanges(this, name, pts));
+        }
       }
       if (changes.length === 0) return false;
       this.history.push({
         type: 'paint',
-        do: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; } },
-        undo: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; } },
+        do: () => {
+          for (const ch of changes) {
+            const l = this.getLayerByName(ch.layer); if (!l) continue;
+            l.data[ch.index] = ch.after;
+            if (ch.hasOwner && typeof ensureLayerRuleMap === 'function') ensureLayerRuleMap(l, size)[ch.index] = ch.afterOwner;
+          }
+        },
+        undo: () => {
+          for (const ch of changes) {
+            const l = this.getLayerByName(ch.layer); if (!l) continue;
+            l.data[ch.index] = ch.before;
+            if (ch.hasOwner && typeof ensureLayerRuleMap === 'function') ensureLayerRuleMap(l, size)[ch.index] = ch.beforeOwner;
+          }
+        },
       });
       this.markDirty();
       this.renderer?.renderMap();
@@ -219,26 +302,90 @@ function createEditor() {
       if (!layer || layer.locked || !this.inBounds(x, y)) return false;
       const i = this.idx(x, y);
       const key = layer.name + '|' + i;
-      const before = this._strokeChanges.has(key) ? this._strokeChanges.get(key).before : layer.data[i];
+      const prev = this._strokeChanges.get(key);
+      const size = this.mapWidth * this.mapHeight;
+      const rm = (Array.isArray(layer.ruleMap) && layer.ruleMap.length === size) ? layer.ruleMap : null;
+      const before = prev ? prev.before : layer.data[i];
+      const beforeOwner = prev ? prev.beforeOwner : (rm ? String(rm[i] || '') : '');
       const after = value;
-      if (before === after && !this._strokeChanges.has(key)) return false;
-      if (layer.data[i] === after) return false;
-      this._strokeChanges.set(key, { layer: layer.name, index: i, x, y, before, after });
+      const afterOwner = rm ? '' : beforeOwner; // normal paint clears rule ownership
+      const hasOwner = !!(prev ? prev.hasOwner : rm);
+      if (before === after && beforeOwner === afterOwner && !prev) return false;
       layer.data[i] = after;
-      this.markDirty();
+      if (rm) rm[i] = afterOwner;
+      if (before === after && beforeOwner === afterOwner) this._strokeChanges.delete(key);
+      else this._strokeChanges.set(key, { layer: layer.name, index: i, x, y, before, after, beforeOwner, afterOwner, hasOwner });
+      // Normal paint can change a rule tile neighbor: recompute owned cells nearby.
+      if (typeof recomputeRuleTileChanges === 'function') {
+        this._strokeApplyChanges(recomputeRuleTileChanges(this, layer.name, [{ x, y }]));
+      }
+      this.renderer?.renderLayer(layer);
       return true;
     },
+    _strokeApplyChanges(changes) {
+      if (!this._strokeActive || !Array.isArray(changes) || !changes.length) return false;
+      const size = this.mapWidth * this.mapHeight;
+      let applied = false;
+      for (const c of changes) {
+        const layer = this.getLayerByName(c.layer);
+        if (!layer || !this.inBounds(c.x, c.y)) continue;
+        const i = this.idx(c.x, c.y);
+        const key = layer.name + '|' + i;
+        const prev = this._strokeChanges.get(key);
+        const hasOwner = Object.prototype.hasOwnProperty.call(c, 'ruleOwner') || !!(prev && prev.hasOwner);
+        const rm = (hasOwner && typeof ensureLayerRuleMap === 'function') ? ensureLayerRuleMap(layer, size) : ((Array.isArray(layer.ruleMap) && layer.ruleMap.length === size) ? layer.ruleMap : null);
+        const before = prev ? prev.before : layer.data[i];
+        const beforeOwner = prev ? prev.beforeOwner : (rm ? String(rm[i] || '') : '');
+        const after = c.value;
+        const afterOwner = hasOwner ? String(Object.prototype.hasOwnProperty.call(c, 'ruleOwner') ? (c.ruleOwner || '') : (rm ? String(rm[i] || '') : '')) : beforeOwner;
+        if (before === after && beforeOwner === afterOwner) {
+          if (prev) this._strokeChanges.delete(key);
+          continue;
+        }
+        layer.data[i] = after;
+        if (rm && hasOwner) rm[i] = afterOwner;
+        this._strokeChanges.set(key, { layer: layer.name, index: i, x: c.x, y: c.y, before, after, beforeOwner, afterOwner, hasOwner });
+        applied = true;
+      }
+      if (applied) this.renderer?.renderMap();
+      return applied;
+    },
+    strokeRulePoints(layerName, points) {
+      const rt = (typeof getActivePaintRuleTile === 'function') ? getActivePaintRuleTile(this) : null;
+      if (!rt) return false;
+      const changes = buildRuleTilePaintChanges(this, layerName, points, rt.id);
+      return this._strokeApplyChanges(changes);
+    },
+    strokeRuleErasePoints(layerName, points) {
+      const changes = buildRuleTileEraseChanges(this, layerName, points);
+      return this._strokeApplyChanges(changes);
+    },
     endStroke() {
-      if (!this._strokeActive) return;
+      if (!this._strokeActive) return false;
       this._strokeActive = false;
-      const changes = Array.from(this._strokeChanges.values()).filter(c => c.before !== c.after);
+      const changes = Array.from(this._strokeChanges.values());
       this._strokeChanges = null;
-      if (changes.length === 0) return;
+      if (changes.length === 0) return false;
+      const size = this.mapWidth * this.mapHeight;
       this.history.push({
         type: 'paint',
-        do: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.after; } },
-        undo: () => { for (const ch of changes) { const l = this.getLayerByName(ch.layer); if (l) l.data[ch.index] = ch.before; } },
+        do: () => {
+          for (const ch of changes) {
+            const l = this.getLayerByName(ch.layer); if (!l) continue;
+            l.data[ch.index] = ch.after;
+            if (ch.hasOwner && typeof ensureLayerRuleMap === 'function') ensureLayerRuleMap(l, size)[ch.index] = ch.afterOwner;
+          }
+        },
+        undo: () => {
+          for (const ch of changes) {
+            const l = this.getLayerByName(ch.layer); if (!l) continue;
+            l.data[ch.index] = ch.before;
+            if (ch.hasOwner && typeof ensureLayerRuleMap === 'function') ensureLayerRuleMap(l, size)[ch.index] = ch.beforeOwner;
+          }
+        },
       });
+      this.markDirty();
+      return true;
     },
 
     // ---- rooms ----
@@ -432,6 +579,103 @@ function createEditor() {
           undo: () => apply(before),
         });
       }
+    },
+
+    // ---- rule tiles ----
+    nextRuleTileId() { return 'rt_' + (this._ruleTileIdSeq++); },
+    nextRuleId() { return 'rr_' + (this._ruleIdSeq++); },
+    getRuleTiles() { return (this.ruleTiles && Array.isArray(this.ruleTiles.tiles)) ? this.ruleTiles.tiles : []; },
+    getSelectedRuleTile() { return (typeof getRuleTileById === 'function') ? getRuleTileById(this, this.ruleTiles && this.ruleTiles.selectedId) : null; },
+    getPaintRuleTile() { return (typeof getActivePaintRuleTile === 'function') ? getActivePaintRuleTile(this) : null; },
+    setRuleTileSelection(id) {
+      this.ruleTiles.selectedId = id || null;
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+    },
+    setRuleTilePaint(id) {
+      this.ruleTiles.paintId = id || null;
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+      const rt = this.getPaintRuleTile();
+      this.setStatus(rt ? `Pintando con Rule Tile: ${rt.name}` : 'Pintura normal (tile).');
+    },
+    toggleRuleTilePaint(id) {
+      this.setRuleTilePaint(this.ruleTiles.paintId === id ? null : id);
+    },
+    addRuleTile(name) {
+      const rt = normalizeRuleTile({
+        id: this.nextRuleTileId(),
+        name: name || `Rule Tile ${this.getRuleTiles().length + 1}`,
+        defaultTileId: this.selectedTile >= 0 ? this.selectedTile : -1,
+        rules: [],
+      });
+      this.ruleTiles.tiles.push(rt);
+      this.ruleTiles.selectedId = rt.id;
+      if (!this.ruleTiles.paintId) this.ruleTiles.paintId = rt.id;
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+      this.setStatus(`Rule Tile creado: ${rt.name}`);
+      return rt;
+    },
+    removeRuleTile(id) {
+      const idx = this.getRuleTiles().findIndex(t => t.id === id);
+      if (idx < 0) return;
+      const [removed] = this.ruleTiles.tiles.splice(idx, 1);
+      if (this.ruleTiles.selectedId === id) this.ruleTiles.selectedId = this.ruleTiles.tiles[0] ? this.ruleTiles.tiles[0].id : null;
+      if (this.ruleTiles.paintId === id) this.ruleTiles.paintId = null;
+      const size = this.mapWidth * this.mapHeight;
+      for (const layer of this.layers) {
+        if (!Array.isArray(layer.ruleMap) || layer.ruleMap.length !== size) continue;
+        for (let i = 0; i < size; i++) if (layer.ruleMap[i] === id) layer.ruleMap[i] = '';
+      }
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+      this.setStatus(`Rule Tile eliminado: ${removed.name}`);
+    },
+    duplicateRuleTile(id) {
+      const src = getRuleTileById(this, id);
+      if (!src) return null;
+      const copy = normalizeRuleTile(JSON.parse(JSON.stringify(src)));
+      copy.id = this.nextRuleTileId();
+      copy.name = src.name + ' copia';
+      copy.rules = copy.rules.map(r => ({ ...r, id: this.nextRuleId() }));
+      this.ruleTiles.tiles.push(copy);
+      this.ruleTiles.selectedId = copy.id;
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+      return copy;
+    },
+    updateRuleTile(id, patch) {
+      const rt = getRuleTileById(this, id);
+      if (!rt) return;
+      Object.assign(rt, patch);
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+    },
+    addRuleToTile(tileId) {
+      const rt = getRuleTileById(this, tileId);
+      if (!rt) return null;
+      const rule = { id: this.nextRuleId(), outputTileId: this.selectedTile >= 0 ? this.selectedTile : (rt.defaultTileId ?? -1), pattern: createEmptyRulePattern() };
+      rt.rules.push(rule);
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+      return rule;
+    },
+    removeRuleFromTile(tileId, ruleId) {
+      const rt = getRuleTileById(this, tileId);
+      if (!rt) return;
+      rt.rules = rt.rules.filter(r => r.id !== ruleId);
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
+    },
+    moveRuleInTile(tileId, ruleId, dir) {
+      const rt = getRuleTileById(this, tileId);
+      if (!rt) return;
+      const i = rt.rules.findIndex(r => r.id === ruleId);
+      const ni = i + dir;
+      if (i < 0 || ni < 0 || ni >= rt.rules.length) return;
+      const [item] = rt.rules.splice(i, 1);
+      rt.rules.splice(ni, 0, item);
+      this.markDirty();
+      if (this.ui && this.ui.refreshRuleTiles) this.ui.refreshRuleTiles();
     },
 
     // ---- reference image (guía, no se exporta) ----

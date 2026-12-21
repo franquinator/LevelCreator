@@ -65,15 +65,19 @@ function buildExportData(editor, includeRuntime = false) {
       tileWidth: editor.tileSize,
       tileHeight: editor.tileSize,
     },
-    layers: editor.layers.map(l => ({
-      name: l.name,
-      type: l.type || 'tile',
-      visible: !!l.visible,
-      locked: !!l.locked,
-      opacity: l.opacity ?? 1,
-      overPlayer: !!l.overPlayer,
-      data: Array.from(l.data),
-    })),
+    layers: editor.layers.map(l => {
+      const out = {
+        name: l.name,
+        type: l.type || 'tile',
+        visible: !!l.visible,
+        locked: !!l.locked,
+        opacity: l.opacity ?? 1,
+        overPlayer: !!l.overPlayer,
+        data: Array.from(l.data),
+      };
+      if (Array.isArray(l.ruleMap) && l.ruleMap.some(v => v)) out.ruleMap = Array.from(l.ruleMap);
+      return out;
+    }),
     rooms: editor.rooms.map(r => ({ ...r })),
     objects: serializeObjects(editor),
     collision: {
@@ -82,6 +86,7 @@ function buildExportData(editor, includeRuntime = false) {
       map: collision,
     },
     autotile: JSON.parse(JSON.stringify(editor.autotile)),
+    ruleTiles: JSON.parse(JSON.stringify(editor.ruleTiles || { selectedId: null, paintId: null, tiles: [] })),
   };
   if (includeRuntime) {
     data.tilesetDataUrl = editor.tileset.dataUrl || null;
@@ -266,7 +271,7 @@ function applyImportedData(editor, data, opts = {}) {
       const size = w * h;
       let arr = Array.isArray(l.data) ? l.data.slice(0, size) : [];
       if (arr.length < size) arr = arr.concat(new Array(size - arr.length).fill(-1));
-      return {
+      const out = {
         name: l.name || 'layer',
         type: l.type || 'tile',
         visible: l.visible !== false,
@@ -275,6 +280,12 @@ function applyImportedData(editor, data, opts = {}) {
         overPlayer: !!l.overPlayer,
         data: arr,
       };
+      if (Array.isArray(l.ruleMap)) {
+        let rm = l.ruleMap.slice(0, size).map(v => String(v || ''));
+        if (rm.length < size) rm = rm.concat(new Array(size - rm.length).fill(''));
+        if (rm.some(v => v)) out.ruleMap = rm;
+      }
+      return out;
     });
   }
 
@@ -338,6 +349,29 @@ function applyImportedData(editor, data, opts = {}) {
       ...data.autotile,
       roles: { ...(editor.autotile.roles || {}), ...((data.autotile.roles) || {}) },
     };
+  }
+
+  // rule tiles (múltiples sets)
+  if (data.ruleTiles && typeof data.ruleTiles === 'object') {
+    const rawTiles = Array.isArray(data.ruleTiles.tiles) ? data.ruleTiles.tiles : [];
+    const tiles = rawTiles.map(rt => normalizeRuleTile(rt)).filter(rt => rt.id);
+    editor.ruleTiles = {
+      selectedId: typeof data.ruleTiles.selectedId === 'string' ? data.ruleTiles.selectedId : (tiles[0]?.id || null),
+      paintId: typeof data.ruleTiles.paintId === 'string' ? data.ruleTiles.paintId : null,
+      tiles,
+    };
+    if (editor.ruleTiles.selectedId && !tiles.find(t => t.id === editor.ruleTiles.selectedId)) editor.ruleTiles.selectedId = tiles[0]?.id || null;
+    if (editor.ruleTiles.paintId && !tiles.find(t => t.id === editor.ruleTiles.paintId)) editor.ruleTiles.paintId = null;
+    // recompute id seqs
+    let maxRt = 0; let maxR = 0;
+    for (const rt of tiles) {
+      const m = String(rt.id).match(/(\d+)/); if (m) maxRt = Math.max(maxRt, parseInt(m[1], 10));
+      for (const r of (rt.rules || [])) { const mr = String(r.id).match(/(\d+)/); if (mr) maxR = Math.max(maxR, parseInt(mr[1], 10)); }
+    }
+    editor._ruleTileIdSeq = Math.max(editor._ruleTileIdSeq || 1, maxRt + 1);
+    editor._ruleIdSeq = Math.max(editor._ruleIdSeq || 1, maxR + 1);
+  } else {
+    editor.ruleTiles = (typeof createDefaultRuleTiles === 'function') ? createDefaultRuleTiles() : { selectedId: null, paintId: null, tiles: [] };
   }
 
   editor.history.clear();

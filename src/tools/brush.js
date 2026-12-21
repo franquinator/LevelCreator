@@ -23,6 +23,10 @@ function initBrushTool(editor) {
     }
   }
 
+  function activeRulePaint() {
+    return (typeof editor.getPaintRuleTile === 'function') ? editor.getPaintRuleTile() : null;
+  }
+
   function paintAt(tile) {
     const layer = editor.activeLayer;
     if (!layer || layer.locked) {
@@ -30,8 +34,22 @@ function initBrushTool(editor) {
       return;
     }
     if (!editor.inBounds(tile.x, tile.y)) return;
-    const value = editor.currentTool === 'eraser' ? -1 : editor.selectedTile;
-    const changed = editor.strokeCell(layer.name, tile.x, tile.y, value);
+    const rt = activeRulePaint();
+    if (editor.currentTool === 'eraser') {
+      if (rt) editor.strokeRuleErasePoints(layer.name, [{ x: tile.x, y: tile.y }]);
+      else {
+        const changed = editor.strokeCell(layer.name, tile.x, tile.y, -1);
+        if (changed) renderer.renderLayer(layer);
+      }
+      return;
+    }
+
+    if (rt) {
+      editor.strokeRulePoints(layer.name, [{ x: tile.x, y: tile.y }]);
+      return;
+    }
+
+    const changed = editor.strokeCell(layer.name, tile.x, tile.y, editor.selectedTile);
     if (changed) renderer.renderLayer(layer);
   }
 
@@ -41,14 +59,16 @@ function initBrushTool(editor) {
     if (!editor.inBounds(startTile.x, startTile.y)) return;
     const target = editor.getTileFromLayer(layer, startTile.x, startTile.y);
     const replacement = editor.currentTool === 'eraser' ? -1 : editor.selectedTile;
-    if (target === replacement) return;
+    const rt = activeRulePaint();
+
+    // For normal fill, no-op when same target. For rule fill, still allow (re-resolve).
+    if (!rt && target === replacement) return;
 
     const w = editor.mapWidth;
     const h = editor.mapHeight;
     const stack = [[startTile.x, startTile.y]];
     const visited = new Uint8Array(w * h);
-    const cells = [];
-    const max = w * h;
+    const points = [];
 
     while (stack.length) {
       const [x, y] = stack.pop();
@@ -57,11 +77,22 @@ function initBrushTool(editor) {
       if (visited[i]) continue;
       visited[i] = 1;
       if (layer.data[i] !== target) continue;
-      cells.push({ layer: layer.name, x, y, value: replacement });
+      points.push({ x, y });
       stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
-      if (cells.length > max) break;
+      if (points.length > w * h) break;
     }
 
+    if (points.length === 0) return;
+
+    if (rt) {
+      const changes = (editor.currentTool === 'eraser')
+        ? buildRuleTileEraseChanges(editor, layer.name, points)
+        : buildRuleTilePaintChanges(editor, layer.name, points, rt.id);
+      if (editor.paintCells(changes, layer.name)) editor.setStatus(`Relleno (Rule Tile): ${points.length} tiles.`);
+      return;
+    }
+
+    const cells = points.map(p => ({ layer: layer.name, x: p.x, y: p.y, value: replacement }));
     if (cells.length > 0) {
       editor.paintCells(cells);
       editor.setStatus(`Relleno: ${cells.length} tiles.`);
@@ -75,13 +106,20 @@ function initBrushTool(editor) {
     const maxX = Math.min(editor.mapWidth - 1, Math.max(x0, x1));
     const minY = Math.max(0, Math.min(y0, y1));
     const maxY = Math.min(editor.mapHeight - 1, Math.max(y0, y1));
-    const value = editor.currentTool === 'eraser' ? -1 : editor.selectedTile;
-    const cells = [];
+    const points = [];
     for (let y = minY; y <= maxY; y++) {
-      for (let x = minX; x <= maxX; x++) {
-        cells.push({ layer: layer.name, x, y, value });
-      }
+      for (let x = minX; x <= maxX; x++) points.push({ x, y });
     }
+
+    const rt = activeRulePaint();
+    if (rt) {
+      const changes = buildRuleTilePaintChanges(editor, layer.name, points, rt.id);
+      editor.paintCells(changes, layer.name);
+      return;
+    }
+
+    const value = editor.currentTool === 'eraser' ? -1 : editor.selectedTile;
+    const cells = points.map(p => ({ layer: layer.name, x: p.x, y: p.y, value }));
     editor.paintCells(cells);
   }
 
